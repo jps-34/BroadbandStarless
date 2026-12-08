@@ -10,6 +10,7 @@
   on, since it does not apply to a monochrome image) and has its own *NoiseXTerminator (L)*
   checkbox, checked by default. Result: `StarlessL` (editable). The L must be monochrome and have
   the same dimensions as R, G and B. With no L selected, the script behaves as 1.0.5.
+* The RGB NoiseXTerminator checkbox of the *Pipeline* group is now labelled *NoiseXTerminator (RGB)*.
 
 ## 1.0.5 (2026-11-14)
 * Dialog: the scrolled area holding the settings (Images, Pipeline, Sky background, GraXpert and the

@@ -1775,7 +1775,7 @@ constructor()
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "bxtEnabled", "BlurXTerminator" ) );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "sxtEnabled",
       L( "StarXTerminator : sans étoiles + étoiles", "StarXTerminator: starless + stars" ) ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtEnabled", "NoiseXTerminator", T.nxt ) );
+   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtEnabled", "NoiseXTerminator (RGB)", T.nxt ) );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtLEnabled", "NoiseXTerminator (L)", T.nxtL ) );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "autoSTF",
       L( "Auto STF en fin de pipeline", "Auto STF at the end of the pipeline" ), T.autoSTF ) );
