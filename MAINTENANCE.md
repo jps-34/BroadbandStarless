@@ -1,4 +1,4 @@
-# Maintenance: development, release and signing
+# Maintenance: development and release
 
 Notes for the author. Nothing here is needed to use the script.
 
@@ -29,17 +29,11 @@ packaged, installed or run by the script.
    `https://jps-34.github.io/BroadbandStarless/`.
 
 4. Test: in PixInsight, *Resources > Updates > Manage Repositories*, add this URL, then
-   *Check for Updates*. Until it is signed, the *Allow unsigned update repositories* security
-   option is required.
+   *Check for Updates*. The *Allow unsigned update repositories* security option is required.
 
-## 2. Signing (later)
+## 2. Not signed
 
-References: [Script code signing](https://pixinsight.com/doc/docs/ScriptCodeSigning/ScriptCodeSigning.html)
-and [Update repositories](https://pixinsight.com/doc/docs/PIRepositoryReference/PIRepositoryReference.html).
-
-Same keys as the other scripts (`.xssk` file, never in Git: the `.gitignore` excludes it). Order:
-sign `scripts/BroadbandStarless.js` with **CodeSign**, run
-`python3 tools/build_repo.py --user jps-34`, sign `docs/updates.xri` last, then commit.
+This script is not signed and must never be signed.
 
 ## 3. dev branch, then production
 

@@ -6,18 +6,13 @@ Build the PixInsight update repository served from docs/ (GitHub Pages).
 
 Creates, for the current script version:
   docs/BroadbandStarless-<version>-PI195.zip   V8 script, PixInsight 1.9.5 and later
-  docs/updates.xri                              repository index (unsigned)
+  docs/updates.xri                              repository index
 
 The archive follows the layout required by PixInsight:
-  src/scripts/BroadbandStarless/BroadbandStarless.js  (+ .xsgn if present next to the .js)
+  src/scripts/BroadbandStarless/BroadbandStarless.js
   src/scripts/BroadbandStarless/LICENSE
 
-Order for a signed release:
-  1. sign scripts/BroadbandStarless.js with CodeSign (creates the .xsgn next to it);
-  2. run this script (the .xsgn file is packed, SHA-1 digest computed);
-  3. sign docs/updates.xri with CodeSign (last step: any later change to the
-     archive or to updates.xri invalidates the signature);
-  4. commit and push.
+The script is not signed: never sign it.
 """
 import argparse, datetime, hashlib, os, re, sys, zipfile
 from xml.sax.saxutils import escape
@@ -59,9 +54,6 @@ def build_zip(pkg, version, outdir):
     zpath = os.path.join(outdir, zname)
     entries = [(src, "src/scripts/%s/%s.js" % (NAME, base)),
                (os.path.join(ROOT, "LICENSE"), "src/scripts/%s/LICENSE" % NAME)]
-    sig = os.path.splitext(src)[0] + ".xsgn"
-    if os.path.exists(sig):
-        entries.append((sig, "src/scripts/%s/%s.xsgn" % (NAME, base)))
     # fixed timestamps: the same sources always give the same archive (and SHA-1)
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f, arc in entries:
@@ -70,7 +62,7 @@ def build_zip(pkg, version, outdir):
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, open(f, "rb").read())
     sha1 = hashlib.sha1(open(zpath, "rb").read()).hexdigest()
-    return zname, sha1, os.path.exists(sig)
+    return zname, sha1
 
 
 def main():
@@ -91,8 +83,8 @@ def main():
              '   </description>']
     for pkg in PACKAGES:
         v = script_version(os.path.join(ROOT, pkg["script"]))
-        zname, sha1, signed = build_zip(pkg, v, outdir)
-        print("%-40s sha1 %s  %s" % (zname, sha1, "signed" if signed else "UNSIGNED"))
+        zname, sha1 = build_zip(pkg, v, outdir)
+        print("%-40s sha1 %s" % (zname, sha1))
         lines += ['   <platform os="all" arch="noarch" version="%s">' % pkg["version"],
                   '      <package fileName="%s" sha1="%s" type="script" releaseDate="%s" serverURL="%s">'
                   % (zname, sha1, a.date, escape(server)),
@@ -105,7 +97,7 @@ def main():
                   '   </platform>']
     lines.append('</xri>')
     open(os.path.join(outdir, "updates.xri"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
-    print("docs/updates.xri written (unsigned): sign it with CodeSign as the very last step.")
+    print("docs/updates.xri written.")
 
 
 if __name__ == "__main__":
