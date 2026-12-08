@@ -48,8 +48,9 @@ On a new RGB image built from the selected views:
 
 **Optional L line.** When an L master is selected, a copy of it follows its own line once the RGB
 image is finished: **GraXpert** and **BlurXTerminator** (same settings as the RGB line),
-**StarXTerminator** (starless only: the stars come from the RGB star image), **NoiseXTerminator**
-(own checkbox, on by default) and the auto STF. No background neutralization, no *Correct Only*
+**StarXTerminator** (starless only: the stars come from the RGB star image), **NoiseXTerminator** and
+the auto STF. In the *Pipeline* group the steps are shown in two columns, **RGB** and **L**: each L step has its own
+checkbox (all on by default), independent from the RGB one, while the tool settings are shared. No background neutralization, no *Correct Only*
 pass, no plate solving and no colour calibration: those are colour steps. NoiseXTerminator uses the
 settings of its group; colour separation does not apply to a monochrome image, so the intensity
 values are used when it is on. The result, `StarlessL` by default, is ready for LRGB combination.

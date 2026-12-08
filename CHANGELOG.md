@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-08)
+* The *Pipeline* group has two columns, **RGB** and **L**. Each step of the L line has its own checkbox (GraXpert,
+  BlurXTerminator, StarXTerminator, NoiseXTerminator), all checked by default and active only when an L image is
+  selected. The RGB and L steps can now be switched independently (for example BlurXTerminator off for the RGB and on
+  for the L); the tool settings stay shared. The RGB NoiseXTerminator checkbox is labelled *NoiseXTerminator* again,
+  under the *RGB* column.
+
 ## 1.1.0 (2026-12-08)
 * Optional **L** master (new *L* row in *Images*). The L follows its own linear line on a copy, once
   the RGB image is finished: GraXpert, BlurXTerminator (sharpening), StarXTerminator (starless only:

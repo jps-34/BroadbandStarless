@@ -12,7 +12,7 @@
    images are left untouched. Interface in English or French.
 
 /*
- * BroadbandStarless.js  v1.1.0
+ * BroadbandStarless.js  v1.2.0
  * Copyright (c) 2026 Jacques Pouyaud.
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Free software under the GNU General Public License, version 3 or (at your
@@ -21,6 +21,7 @@
  * under the direction of Jacques Pouyaud.
  * https://github.com/jps-34/BroadbandStarless
  *
+ * v1.2.0: Pipeline in two columns, RGB and L, each L step with its own checkbox.
  * v1.1.0: optional L master with its own linear line (starless L image).
  * v1.0.5: the scrolled settings area takes the dialog background (it was dark).
  * v1.0.4: Return in an edit box runs no button.
@@ -55,9 +56,11 @@
  *  L2. BlurXTerminator (sharpening), same settings as the RGB line;
  *  L3. StarXTerminator, starless only: the stars of the final image come from
  *      the RGB star image;
- *  L4. NoiseXTerminator (on by default for the L), mono settings taken from the
- *      NoiseXTerminator group (intensity values when color separation is on);
+ *  L4. NoiseXTerminator, mono settings taken from the NoiseXTerminator group
+ *      (intensity values when color separation is on);
  *  L5. optional auto STF.
+ * Each L step has its own checkbox (L column of the Pipeline group, all checked
+ * by default); the tool settings are shared with the RGB line.
  * Each tool is instantiated and executed on its own (no ProcessContainer), with
  * per-step timing and abort between steps.
  *
@@ -77,7 +80,7 @@
 #include <pjsr/UndoFlag.jsh>
 
 var SCRIPT_TITLE = "BroadbandStarless";
-var SCRIPT_VERSION = "1.1.0";
+var SCRIPT_VERSION = "1.2.0";
 var LANG_KEY = "BroadbandStarless/language";
 var SETTINGS_KEY = "BroadbandStarless/settings";
 var LANG = "en";
@@ -201,7 +204,11 @@ var DEFAULTS = {
    sxtUnscreen: false,
    // NoiseXTerminator
    nxtEnabled: false,
-   nxtLEnabled: true,         // NoiseXTerminator on the starless L
+   // L line: one checkbox per step (settings shared with the RGB line)
+   gxLEnabled: true,
+   bxtLEnabled: true,
+   sxtLEnabled: true,
+   nxtLEnabled: true,
    nxtColorSep: true,
    nxtFreqSep: true,
    nxtDenoise: 0.85,
@@ -1108,7 +1115,7 @@ function buildLSteps( p )
 {
    var steps = [];
 
-   if ( p.gxEnabled )
+   if ( p.gxLEnabled )
       steps.push( { name: "GraXpert (L)", run: function( ctx )
       {
          var before = windowIdSet();
@@ -1123,14 +1130,14 @@ function buildLSteps( p )
          }
       } } );
 
-   if ( p.bxtEnabled )
+   if ( p.bxtLEnabled )
       steps.push( { name: "BlurXTerminator (L)", run: function( ctx )
       {
          if ( !makeBlurX( ctx.p, false ).executeOn( ctx.target ) )
             throw new Error( "BlurXTerminator (L)" + L( " a échoué", " failed" ) );
       } } );
 
-   if ( p.sxtEnabled )
+   if ( p.sxtLEnabled )
       steps.push( { name: "StarXTerminator (L)", run: function( ctx )
       {
          var before = windowIdSet();
@@ -1380,10 +1387,14 @@ function tips()
                        "nom existe déjà.</p>",
                        "<p>Identifier of the linear starless L image. A _1, _2... suffix is added if the name " +
                        "already exists.</p>" ),
-      nxtL: L( "<p>Réduction de bruit sur la L sans étoiles, cochée par défaut. Mêmes réglages que le groupe " +
+      lColumn: L( "<p>Étapes de la L, utilisées seulement quand une image L est choisie. Les réglages des outils sont " +
+                  "ceux du RGB (groupes du mode avancé).</p>",
+                  "<p>Steps of the L line, used only when an L image is selected. The tool settings are the RGB ones " +
+                  "(advanced mode groups).</p>" ),
+      nxtL: L( "<p>Réduction de bruit sur la L sans étoiles. Mêmes réglages que le groupe " +
                "NoiseXTerminator ; la séparation couleur ne s'applique pas à une image monochrome (valeurs " +
                "d'intensité utilisées quand elle est cochée).</p>",
-               "<p>Noise reduction on the starless L, checked by default. Same settings as the NoiseXTerminator " +
+               "<p>Noise reduction on the starless L. Same settings as the NoiseXTerminator " +
                "group; color separation does not apply to a monochrome image (the intensity values are used " +
                "when it is checked).</p>" ),
       view: L( "<p>Master linéaire monochrome du canal, avec étoiles, déjà recadré sur la zone commune.</p>",
@@ -1764,19 +1775,43 @@ constructor()
 
    // --- Pipeline --------------------------------------------------------------
    this.pipeGroup = makeGroup( L( "Pipeline", "Pipeline" ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "gxEnabled",
-      L( "GraXpert : retrait de gradient AI", "GraXpert: AI background extraction" ) ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "bgEnabled",
+   var pg = this.pipeGroup;
+   function columnTitle( text, tip )
+   {
+      var t = new Label( pg );
+      t.useRichText = true;
+      t.text = "<b>" + text + "</b>";
+      if ( tip ) t.toolTip = tip;
+      return t;
+   }
+   var rgbCol = new VerticalSizer;
+   rgbCol.spacing = 4;
+   rgbCol.add( columnTitle( "RGB" ) );
+   rgbCol.add( makeCheck( pg, "gxEnabled", L( "GraXpert : retrait de gradient AI", "GraXpert: AI background extraction" ) ) );
+   rgbCol.add( makeCheck( pg, "bgEnabled",
       L( "Preview de fond + BackgroundNeutralization", "Background preview + BackgroundNeutralization" ), T.bg ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "bxt1Enabled", "BlurXTerminator (Correct Only)", T.bxt1 ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "solveEnabled",
-      "ImageSolver", T.solve ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "spccEnabled", "SpectrophotometricColorCalibration", T.spcc ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "bxtEnabled", "BlurXTerminator" ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "sxtEnabled",
-      L( "StarXTerminator : sans étoiles + étoiles", "StarXTerminator: starless + stars" ) ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtEnabled", "NoiseXTerminator (RGB)", T.nxt ) );
-   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtLEnabled", "NoiseXTerminator (L)", T.nxtL ) );
+   rgbCol.add( makeCheck( pg, "bxt1Enabled", "BlurXTerminator (Correct Only)", T.bxt1 ) );
+   rgbCol.add( makeCheck( pg, "solveEnabled", "ImageSolver", T.solve ) );
+   rgbCol.add( makeCheck( pg, "spccEnabled", "SpectrophotometricColorCalibration", T.spcc ) );
+   rgbCol.add( makeCheck( pg, "bxtEnabled", "BlurXTerminator" ) );
+   rgbCol.add( makeCheck( pg, "sxtEnabled", L( "StarXTerminator : sans étoiles + étoiles", "StarXTerminator: starless + stars" ) ) );
+   rgbCol.add( makeCheck( pg, "nxtEnabled", "NoiseXTerminator", T.nxt ) );
+   rgbCol.addStretch();
+   var lCol = new VerticalSizer;
+   lCol.spacing = 4;
+   lCol.add( columnTitle( "L", T.lColumn ) );
+   lCol.add( makeCheck( pg, "gxLEnabled", L( "GraXpert : retrait de gradient AI", "GraXpert: AI background extraction" ), T.lColumn ) );
+   lCol.add( makeCheck( pg, "bxtLEnabled", "BlurXTerminator", T.lColumn ) );
+   lCol.add( makeCheck( pg, "sxtLEnabled", L( "StarXTerminator : sans étoiles", "StarXTerminator: starless only" ), T.lColumn ) );
+   lCol.add( makeCheck( pg, "nxtLEnabled", "NoiseXTerminator", T.nxtL ) );
+   lCol.addStretch();
+   var cols = new HorizontalSizer;
+   cols.spacing = 24;
+   cols.add( rgbCol );
+   cols.add( lCol );
+   cols.addStretch();
+   pg.sizer.add( cols );
+   pg.sizer.addSpacing( 6 );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "autoSTF",
       L( "Auto STF en fin de pipeline", "Auto STF at the end of the pipeline" ), T.autoSTF ) );
    this.pipeGroup.sizer.addSpacing( 6 );
@@ -2178,7 +2213,8 @@ refresh()
    this.nxtGroup.visible = adv;
    this.stfGroup.visible = adv;
 
-   this.gxGroup.enabled = TP.gxEnabled;
+   var useL = TP.lId.length > 0;
+   this.gxGroup.enabled = TP.gxEnabled || ( useL && TP.gxLEnabled );
    this.bgAdvGroup.enabled = TP.bgEnabled;
    n.bgSize.enabled = TP.bgSource != "preview";
    n.bgMargin.enabled = TP.bgSource != "preview";
@@ -2190,10 +2226,12 @@ refresh()
    this.solveGroup.enabled = TP.solveEnabled;
    this.spccGroup.enabled = TP.spccEnabled;
    this.checks.spccUseROI.enabled = TP.spccNeutralize && TP.bgEnabled;
-   this.bxtGroup.enabled = TP.bxtEnabled;
-   this.sxtGroup.enabled = TP.sxtEnabled;
-   var useL = TP.lId.length > 0;
+   this.bxtGroup.enabled = TP.bxtEnabled || ( useL && TP.bxtLEnabled );
+   this.sxtGroup.enabled = TP.sxtEnabled || ( useL && TP.sxtLEnabled );
    this.nxtGroup.enabled = TP.nxtEnabled || ( useL && TP.nxtLEnabled );
+   this.checks.gxLEnabled.enabled = useL;
+   this.checks.bxtLEnabled.enabled = useL;
+   this.checks.sxtLEnabled.enabled = useL;
    this.checks.nxtLEnabled.enabled = useL;
    this.outStarlessL.enabled = useL;
    this.stfGroup.enabled = TP.autoSTF;

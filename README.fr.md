@@ -56,7 +56,9 @@ Sur une nouvelle image RGB construite à partir des vues choisies :
 **Ligne L optionnelle.** Quand un master L est choisi, une copie suit sa propre ligne une fois
 l'image RGB terminée : **GraXpert** et **BlurXTerminator** (mêmes réglages que la ligne RGB),
 **StarXTerminator** (sans étoiles seulement : les étoiles viennent de l'image d'étoiles RGB),
-**NoiseXTerminator** (case à part, cochée par défaut) et l'auto STF. Ni neutralisation du fond, ni
+**NoiseXTerminator** et l'auto STF. Dans le groupe *Pipeline*, les étapes sont présentées en deux colonnes,
+**RGB** et **L** : chaque étape de la L a sa propre case (toutes cochées par défaut), indépendante de celle du RGB, les
+réglages des outils restant partagés. Ni neutralisation du fond, ni
 passe *Correct Only*, ni résolution astrométrique, ni calibration des couleurs : ce sont des étapes
 de couleur. NoiseXTerminator prend les réglages de son groupe ; la séparation couleur ne s'applique
 pas à une image monochrome, donc les valeurs d'intensité sont utilisées quand elle est cochée. Le
