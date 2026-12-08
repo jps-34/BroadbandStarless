@@ -1,7 +1,7 @@
 # BroadbandStarless
 
 **A PixInsight script that turns three R, G and B masters into a linear starless RGB image and a
-linear star image, colour-calibrated with SPCC.**
+linear star image, colour-calibrated with SPCC, plus an optional linear starless L.**
 Pick the masters, press *Run*: the script combines the channels, removes the gradient, places a
 preview on a clean patch of sky, neutralizes and calibrates the colours, then separates the stars.
 The masters are never modified.
@@ -46,6 +46,14 @@ On a new RGB image built from the selected views:
     and the background model; the star image gets the same STF as the starless image (an auto STF of
     its own makes no sense on an image whose median is zero). Display only: pixels are not changed.
 
+**Optional L line.** When an L master is selected, a copy of it follows its own line once the RGB
+image is finished: **GraXpert** and **BlurXTerminator** (same settings as the RGB line),
+**StarXTerminator** (starless only: the stars come from the RGB star image), **NoiseXTerminator**
+(own checkbox, on by default) and the auto STF. No background neutralization, no *Correct Only*
+pass, no plate solving and no colour calibration: those are colour steps. NoiseXTerminator uses the
+settings of its group; colour separation does not apply to a monochrome image, so the intensity
+values are used when it is on. The result, `StarlessL` by default, is ready for LRGB combination.
+
 Each tool is run on its own (no ProcessContainer), with the time of each step in the console and
 *Pause/Abort* honoured between steps. Results are named `StarlessRGB` and `StarsLinear` by default
 (editable). The GraXpert background model, when shown, is named `Background_<result>`.
@@ -82,8 +90,9 @@ add its folder with *Script > Feature Scripts > Add* so it shows up in *Script >
 
 1. Open the three **linear monochrome masters with stars**, already cropped to the same area (for
    example `R_crop`, `G_crop`, `B_crop`). The script preselects views whose name contains R, G or B
-   as a word (`R_crop`, `master_G`...).
-2. Check the three images in the *Images* group and the two result names.
+   as a word (`R_crop`, `master_G`...). Optionally open the **L** master too: a view named with L as
+   a word is preselected in the *L* row; pick *No View Selected* there to process no L.
+2. Check the images in the *Images* group and the result names.
 3. Tick the steps to run. In *Sky background*, keep *Automatic search* unless you already placed a
    preview on a master.
 4. In advanced mode, *SpectrophotometricColorCalibration*: pick your *Red*, *Green* and *Blue

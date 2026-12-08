@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 (2026-12-08)
+* Optional **L** master (new *L* row in *Images*). The L follows its own linear line on a copy, once
+  the RGB image is finished: GraXpert, BlurXTerminator (sharpening), StarXTerminator (starless only:
+  the stars of the final image come from the RGB star image) and NoiseXTerminator, then the auto STF.
+  No background neutralization, no BlurXTerminator *Correct Only*, no plate solving and no color
+  calibration: those are color steps. GraXpert and BlurXTerminator use the same settings as the RGB
+  line; NoiseXTerminator uses the settings of its group (intensity values when color separation is
+  on, since it does not apply to a monochrome image) and has its own *NoiseXTerminator (L)*
+  checkbox, checked by default. Result: `StarlessL` (editable). The L must be monochrome and have
+  the same dimensions as R, G and B. With no L selected, the script behaves as 1.0.5.
+
 ## 1.0.5 (2026-11-14)
 * Dialog: the scrolled area holding the settings (Images, Pipeline, Sky background, GraXpert and the
   advanced groups) was painted with the theme's dark base colour, which made the group titles and labels

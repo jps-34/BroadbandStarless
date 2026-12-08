@@ -1,7 +1,8 @@
 # BroadbandStarless
 
 **Un script PixInsight qui transforme trois masters R, G et B en une image RGB linéaire sans
-étoiles et une image d'étoiles linéaire, calibrées en couleur par SPCC.**
+étoiles et une image d'étoiles linéaire, calibrées en couleur par SPCC, plus une L linéaire sans
+étoiles en option.**
 Choisis les masters, clique *Exécuter* : le script assemble les canaux, retire le gradient, pose
 une preview sur une zone de ciel propre, neutralise et calibre les couleurs, puis sépare les
 étoiles. Les masters ne sont jamais modifiés.
@@ -52,6 +53,15 @@ Sur une nouvelle image RGB construite à partir des vues choisies :
     à part n'a pas de sens sur une image de médiane nulle). Affichage seulement : les pixels ne sont
     pas modifiés.
 
+**Ligne L optionnelle.** Quand un master L est choisi, une copie suit sa propre ligne une fois
+l'image RGB terminée : **GraXpert** et **BlurXTerminator** (mêmes réglages que la ligne RGB),
+**StarXTerminator** (sans étoiles seulement : les étoiles viennent de l'image d'étoiles RGB),
+**NoiseXTerminator** (case à part, cochée par défaut) et l'auto STF. Ni neutralisation du fond, ni
+passe *Correct Only*, ni résolution astrométrique, ni calibration des couleurs : ce sont des étapes
+de couleur. NoiseXTerminator prend les réglages de son groupe ; la séparation couleur ne s'applique
+pas à une image monochrome, donc les valeurs d'intensité sont utilisées quand elle est cochée. Le
+résultat, `StarlessL` par défaut, est prêt pour la combinaison LRGB.
+
 Chaque outil est lancé seul (pas de ProcessContainer), avec la durée de chaque étape dans la console
 et *Pause/Abort* pris en compte entre deux étapes. Les résultats s'appellent `StarlessRGB` et
 `StarsLinear` par défaut (modifiables). Le modèle de fond GraXpert, s'il est affiché, s'appelle
@@ -90,8 +100,10 @@ File*, soit ajouter son dossier avec *Script > Feature Scripts > Add* pour qu'il
 
 1. Ouvrir les trois **masters linéaires monochromes avec étoiles**, déjà recadrés sur la même zone
    (par exemple `R_crop`, `G_crop`, `B_crop`). Le script présélectionne les vues dont le nom
-   contient R, G ou B comme un mot (`R_crop`, `master_G`...).
-2. Vérifier les trois images dans le groupe *Images* et les deux noms de résultat.
+   contient R, G ou B comme un mot (`R_crop`, `master_G`...). Ouvrir aussi le master **L** au
+   besoin : une vue dont le nom contient L comme un mot est présélectionnée sur la ligne *L* ;
+   choisir *No View Selected* pour ne pas traiter de L.
+2. Vérifier les images dans le groupe *Images* et les noms de résultat.
 3. Cocher les étapes à exécuter. Dans *Fond de ciel*, garder *Recherche automatique* sauf si une
    preview est déjà posée sur un master.
 4. En mode avancé, *SpectrophotometricColorCalibration* : choisir une fois pour toutes les filtres

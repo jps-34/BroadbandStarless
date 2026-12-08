@@ -6,11 +6,13 @@
    background preview, BackgroundNeutralization, BlurXTerminator (correct only), \
    ImageSolver, SpectrophotometricColorCalibration, BlurXTerminator, \
    StarXTerminator and optional NoiseXTerminator, then an optional auto STF. \
+   An optional L master gets its own linear line (GraXpert, BlurXTerminator, \
+   StarXTerminator, NoiseXTerminator) and gives a separate starless L image. \
    The main settings of each tool are reachable in advanced mode and the source \
    images are left untouched. Interface in English or French.
 
 /*
- * BroadbandStarless.js  v1.0.5
+ * BroadbandStarless.js  v1.1.0
  * Copyright (c) 2026 Jacques Pouyaud.
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Free software under the GNU General Public License, version 3 or (at your
@@ -19,6 +21,7 @@
  * under the direction of Jacques Pouyaud.
  * https://github.com/jps-34/BroadbandStarless
  *
+ * v1.1.0: optional L master with its own linear line (starless L image).
  * v1.0.5: the scrolled settings area takes the dialog background (it was dark).
  * v1.0.4: Return in an edit box runs no button.
  * v1.0.3: deprecated names replaced. No change to the behaviour.
@@ -45,6 +48,16 @@
  *  10. NoiseXTerminator (optional, off by default);
  *  11. optional auto STF (linked) on the starless image and the background
  *      model; the star image gets the starless STF.
+ * Optional L line, run once the RGB image is finished, on a copy of the
+ * selected L master (no background neutralization, no color calibration, no
+ * plate solving: those are color steps):
+ *  L1. GraXpert, same settings as the RGB line;
+ *  L2. BlurXTerminator (sharpening), same settings as the RGB line;
+ *  L3. StarXTerminator, starless only: the stars of the final image come from
+ *      the RGB star image;
+ *  L4. NoiseXTerminator (on by default for the L), mono settings taken from the
+ *      NoiseXTerminator group (intensity values when color separation is on);
+ *  L5. optional auto STF.
  * Each tool is instantiated and executed on its own (no ProcessContainer), with
  * per-step timing and abort between steps.
  *
@@ -61,9 +74,10 @@
 #define USE_SOLVER_LIBRARY true
 #define SETTINGS_MODULE "BroadbandStarless"
 #include <../src/scripts/ImageSolver/ImageSolver.js>
+#include <pjsr/UndoFlag.jsh>
 
 var SCRIPT_TITLE = "BroadbandStarless";
-var SCRIPT_VERSION = "1.0.5";
+var SCRIPT_VERSION = "1.1.0";
 var LANG_KEY = "BroadbandStarless/language";
 var SETTINGS_KEY = "BroadbandStarless/settings";
 var LANG = "en";
@@ -127,11 +141,16 @@ var CHANNELS = [
    { key: "B", idKey: "bId", pattern: /(^|_)B(_|$)/i }
 ];
 
+// Optional luminance master: not part of the RGB combination, processed on its own.
+var L_CHANNEL = { key: "L", idKey: "lId", pattern: /(^|_)L(_|$)/i };
+
 var DEFAULTS = {
    // inputs and outputs
    rId: "", gId: "", bId: "",
+   lId: "",                   // optional L master ("" = no L line)
    outStarless: "StarlessRGB",
    outStars: "StarsLinear",
+   outStarlessL: "StarlessL",
    advanced: false,
    // GraXpert
    gxEnabled: true,
@@ -182,6 +201,7 @@ var DEFAULTS = {
    sxtUnscreen: false,
    // NoiseXTerminator
    nxtEnabled: false,
+   nxtLEnabled: true,         // NoiseXTerminator on the starless L
    nxtColorSep: true,
    nxtFreqSep: true,
    nxtDenoise: 0.85,
@@ -210,6 +230,8 @@ function resetTP( keepViews )
    if ( keepViews )
       for ( var i = 0; i < CHANNELS.length; ++i )
          keep[CHANNELS[i].idKey] = TP[CHANNELS[i].idKey];
+   if ( keepViews )
+      keep[L_CHANNEL.idKey] = TP[L_CHANNEL.idKey];
    for ( var key in DEFAULTS )
       TP[key] = DEFAULTS[key];
    for ( var k in keep )
@@ -883,6 +905,43 @@ function makeNoiseX( p )
    return P;
 }
 
+// NoiseXTerminator on the monochrome L: color separation does not apply. The
+// denoise amounts are the ones shown in the NoiseXTerminator group: the
+// intensity values when color separation is on, the plain ones otherwise.
+function makeNoiseXL( p )
+{
+   var P = makeNoiseX( p );
+   var cs = p.nxtColorSep;
+   P.enable_color_separation = false;
+   P.denoise = cs ? p.nxtDenoiseIntensity : p.nxtDenoise;
+   P.denoise_high_freq = cs ? p.nxtDenoiseIntensityHF : p.nxtDenoiseHF;
+   P.denoise_low_freq = cs ? p.nxtDenoiseIntensityLF : p.nxtDenoiseLF;
+   return P;
+}
+
+// StarXTerminator on the L: starless only, no star image.
+function makeStarXL( p )
+{
+   var P = makeStarX( p );
+   P.output_stars = false;
+   return P;
+}
+
+// Working copy of a monochrome main view (the master stays untouched).
+function copyView( src, id )
+{
+   var img = src.image;
+   var w = new ImageWindow( img.width, img.height, img.numberOfChannels, img.bitsPerSample,
+                            img.isReal, img.isColor, id );
+   var v = w.mainView;
+   v.beginProcess( UndoFlag_NoSwapFile );
+   v.image.assign( img );
+   v.endProcess();
+   try { w.keywords = src.window.keywords; } catch ( e ) {}
+   try { w.copyAstrometricSolution( src.window ); } catch ( e ) {}
+   return v;
+}
+
 // ============================================================================
 // Steps
 // ============================================================================
@@ -1043,6 +1102,56 @@ function buildSteps( p )
    return steps;
 }
 
+// Steps of the optional L line, run on a copy of the L master. Same context
+// shape as the RGB steps; GraXpert and BlurXTerminator use the RGB settings.
+function buildLSteps( p )
+{
+   var steps = [];
+
+   if ( p.gxEnabled )
+      steps.push( { name: "GraXpert (L)", run: function( ctx )
+      {
+         var before = windowIdSet();
+         if ( !makeGraXpert( ctx.p ).executeOn( ctx.target ) )
+            throw new Error( "GraXpert (L)" + L( " a échoué", " failed" ) );
+         var extra = newWindows( before, ctx.target );
+         for ( var i = 0; i < extra.length; ++i )
+         {
+            extra[i].mainView.id = uniqueId( "Background_" + ctx.p.outStarlessL );
+            bbLog( L( "Fenêtre annexe : ", "Extra window: " ) + extra[i].mainView.id );
+            ctx.backgrounds.push( extra[i].mainView );
+         }
+      } } );
+
+   if ( p.bxtEnabled )
+      steps.push( { name: "BlurXTerminator (L)", run: function( ctx )
+      {
+         if ( !makeBlurX( ctx.p, false ).executeOn( ctx.target ) )
+            throw new Error( "BlurXTerminator (L)" + L( " a échoué", " failed" ) );
+      } } );
+
+   if ( p.sxtEnabled )
+      steps.push( { name: "StarXTerminator (L)", run: function( ctx )
+      {
+         var before = windowIdSet();
+         if ( !makeStarXL( ctx.p ).executeOn( ctx.target ) )
+            throw new Error( "StarXTerminator (L)" + L( " a échoué", " failed" ) );
+         // No star image is requested; close one if the process made it anyway.
+         var extra = newWindows( before, ctx.target );
+         for ( var i = 0; i < extra.length; ++i )
+            extra[i].forceClose();
+      } } );
+
+   if ( p.nxtLEnabled )
+      steps.push( { name: "NoiseXTerminator (L)", run: function( ctx )
+      {
+         if ( !makeNoiseXL( ctx.p ).executeOn( ctx.target ) )
+            throw new Error( "NoiseXTerminator (L)" + L( " a échoué", " failed" ) );
+      } } );
+
+   return steps;
+}
+
 // ============================================================================
 // Validation and run
 // ============================================================================
@@ -1074,8 +1183,31 @@ function validate( p )
          throw new Error( L( "Les images R, G et B n'ont pas les mêmes dimensions.",
                              "The R, G and B images do not have the same dimensions." ) );
 
+   var useL = String( p.lId ).length > 0;
+   if ( useL )
+   {
+      var lv = findView( p.lId );
+      if ( lv == null )
+         throw new Error( L( "L'image L choisie (" + p.lId + ") n'est plus ouverte.",
+                             "The selected L image (" + p.lId + ") is no longer open." ) );
+      if ( lv.isPreview )
+         throw new Error( L( "L'image L doit être une image principale, pas une preview.",
+                             "The L image must be a main view, not a preview." ) );
+      if ( lv.image.isColor )
+         throw new Error( L( "L'image L (" + lv.id + ") doit être monochrome.",
+                             "The L image (" + lv.id + ") must be monochrome." ) );
+      if ( seen[lv.fullId] )
+         throw new Error( L( "L'image " + lv.id + " est choisie à la fois pour L et pour un canal RGB.",
+                             "Image " + lv.id + " is selected both for L and for an RGB channel." ) );
+      if ( lv.image.width != views[0].image.width || lv.image.height != views[0].image.height )
+         throw new Error( L( "L'image L n'a pas les mêmes dimensions que R, G et B (la combinaison LRGB serait impossible).",
+                             "The L image does not have the same dimensions as R, G and B (LRGB combination would be impossible)." ) );
+   }
+
    var names = [ [ "outStarless", L( "image sans étoiles", "starless image" ) ],
                  [ "outStars", L( "image des étoiles", "star image" ) ] ];
+   if ( useL )
+      names.push( [ "outStarlessL", L( "image L sans étoiles", "starless L image" ) ] );
    for ( var k = 0; k < names.length; ++k )
    {
       var name = String( p[names[k][0]] ).trim();
@@ -1088,6 +1220,9 @@ function validate( p )
    }
    if ( p.outStarless == p.outStars )
       throw new Error( L( "Les deux images de sortie ont le même nom.", "Both output images have the same name." ) );
+   if ( useL && ( p.outStarlessL == p.outStarless || p.outStarlessL == p.outStars ) )
+      throw new Error( L( "L'image L sans étoiles a le même nom qu'une autre image de sortie.",
+                          "The starless L image has the same name as another output image." ) );
 
    if ( p.bgEnabled && p.bgSource == "preview" )
    {
@@ -1112,11 +1247,15 @@ function runPipeline( p )
 {
    validate( p );
    var steps = buildSteps( p );
+   var lSteps = ( p.lId.length > 0 ) ? buildLSteps( p ) : null;
    console.show();
    try { console.abortEnabled = true; } catch ( e ) {}
    var t0 = Date.now();
    bbLog( "<end><cbr><b>" + SCRIPT_TITLE + " " + SCRIPT_VERSION + "</b> : ChannelCombination > " +
         steps.map( function( s ) { return s.name; } ).join( " > " ) );
+   if ( lSteps != null )
+      bbLog( "<b>" + L( "Ligne L", "L line" ) + "</b> : " + p.lId + " > " +
+           lSteps.map( function( s ) { return s.name; } ).join( " > " ) );
    try
    {
       // 1. ChannelCombination: a new RGB window.
@@ -1171,14 +1310,54 @@ function runPipeline( p )
          }
       }
 
-      bbLog( format( L( "<end><cbr><b>Terminé en %.1f s : %s%s</b>", "<end><cbr><b>Done in %.1f s: %s%s</b>" ),
+      var lTarget = ( lSteps != null ) ? runLLine( p, lSteps ) : null;
+
+      bbLog( format( L( "<end><cbr><b>Terminé en %.1f s : %s%s%s</b>", "<end><cbr><b>Done in %.1f s: %s%s%s</b>" ),
                    ( Date.now() - t0 ) / 1000, target.id,
-                   ctx.stars != null ? " + " + ctx.stars.id : "" ) );
+                   ctx.stars != null ? " + " + ctx.stars.id : "",
+                   lTarget != null ? " + " + lTarget.id : "" ) );
    }
    finally
    {
       try { console.abortEnabled = false; } catch ( e ) {}
    }
+}
+
+// L line: a copy of the L master goes through the L steps, then gets its own
+// auto STF. Run after the RGB image is finished, so an L failure leaves the RGB
+// results complete.
+function runLLine( p, lSteps )
+{
+   bbLog( "<end><cbr><b>--- " + L( "Copie de la L", "L copy" ) + "</b>" );
+   var src = findView( p.lId );
+   var target = copyView( src, uniqueId( p.outStarlessL + "_wip" ) );
+   target.window.show();
+   bbLog( L( "Copie de ", "Copy of " ) + src.id + " : " + target.id );
+   checkAbort();
+
+   var ctx = { p: p, target: target, roi: null, previewId: "", backgrounds: [], stars: null };
+   for ( var s = 0; s < lSteps.length; ++s )
+   {
+      bbLog( "<end><cbr><b>--- " + lSteps[s].name + "</b>" );
+      var t = Date.now();
+      lSteps[s].run( ctx );
+      bbLog( format( L( "%s terminé en %.1f s", "%s done in %.1f s" ), lSteps[s].name, ( Date.now() - t ) / 1000 ) );
+      checkAbort();
+   }
+
+   target.id = uniqueId( p.outStarlessL );
+
+   if ( p.autoSTF )
+   {
+      var list = [ target ].concat( ctx.backgrounds );
+      for ( var b = 0; b < list.length; ++b )
+      {
+         var r = applyAutoSTF( list[b], p.stfShadowsClipping, p.stfTargetBackground );
+         bbLog( format( L( "Auto STF sur %s : ombres %.6f, tons moyens %.6f",
+                         "Auto STF on %s: shadows %.6f, midtones %.6f" ), list[b].id, r.c0, r.m ) );
+      }
+   }
+   return target;
 }
 
 // ============================================================================
@@ -1188,6 +1367,25 @@ function runPipeline( p )
 function tips()
 {
    return {
+      viewL: L( "<p>Optionnel. Master linéaire monochrome de luminance, avec étoiles, recadré comme R, G et B. " +
+                "Il suit sa propre ligne, sur une copie : GraXpert, BlurXTerminator, StarXTerminator (sans étoiles, " +
+                "les étoiles viennent du RGB) et NoiseXTerminator, avec les réglages de ces outils. Ni " +
+                "neutralisation du fond, ni calibration des couleurs. Choisis « No View Selected » pour ne pas " +
+                "traiter de L.</p>",
+                "<p>Optional. Linear monochrome luminance master, with stars, cropped like R, G and B. It follows " +
+                "its own line, on a copy: GraXpert, BlurXTerminator, StarXTerminator (starless only, the stars " +
+                "come from the RGB) and NoiseXTerminator, with the settings of those tools. No background " +
+                "neutralization, no color calibration. Pick \"No View Selected\" to process no L.</p>" ),
+      outStarlessL: L( "<p>Identifiant de l'image L sans étoiles, linéaire. Un suffixe _1, _2... est ajouté si le " +
+                       "nom existe déjà.</p>",
+                       "<p>Identifier of the linear starless L image. A _1, _2... suffix is added if the name " +
+                       "already exists.</p>" ),
+      nxtL: L( "<p>Réduction de bruit sur la L sans étoiles, cochée par défaut. Mêmes réglages que le groupe " +
+               "NoiseXTerminator ; la séparation couleur ne s'applique pas à une image monochrome (valeurs " +
+               "d'intensité utilisées quand elle est cochée).</p>",
+               "<p>Noise reduction on the starless L, checked by default. Same settings as the NoiseXTerminator " +
+               "group; color separation does not apply to a monochrome image (the intensity values are used " +
+               "when it is checked).</p>" ),
       view: L( "<p>Master linéaire monochrome du canal, avec étoiles, déjà recadré sur la zone commune.</p>",
                "<p>Linear monochrome master of the channel, with stars, already cropped to the common area.</p>" ),
       outStarless: L( "<p>Identifiant de l'image RGB sans étoiles. Un suffixe _1, _2... est ajouté si le nom existe déjà.</p>",
@@ -1457,11 +1655,13 @@ constructor()
    this.helpLabel.text = L(
       "<p><b>" + SCRIPT_TITLE + "</b> : choisis les masters R, G et B. Le script assemble l'image RGB, retire le " +
       "gradient, pose une preview sur le fond de ciel, neutralise et calibre les couleurs (SPCC), puis sépare " +
-      "les étoiles. Les masters restent intacts. Le mode avancé donne accès aux réglages de chaque outil, " +
+      "les étoiles. Une L, optionnelle, suit sa propre ligne et donne une L sans étoiles à part. Les masters " +
+      "restent intacts. Le mode avancé donne accès aux réglages de chaque outil, " +
       "nommés comme dans les outils eux-mêmes.</p>",
       "<p><b>" + SCRIPT_TITLE + "</b>: pick the R, G and B masters. The script builds the RGB image, removes the " +
       "gradient, places a preview on the sky background, neutralizes and calibrates the colors (SPCC), then " +
-      "separates the stars. The masters stay untouched. Advanced mode gives access to the settings of each " +
+      "separates the stars. An optional L follows its own line and gives a separate starless L. The masters " +
+      "stay untouched. Advanced mode gives access to the settings of each " +
       "tool, named as in the tools themselves.</p>" );
 
    // --- Images ----------------------------------------------------------------
@@ -1505,6 +1705,34 @@ constructor()
       this.rows.push( row );
    }
 
+   // Optional L master.
+   this.lLabel = new Label( this.imagesGroup );
+   this.lLabel.text = L_CHANNEL.key + " :";
+   this.lLabel.minWidth = this.font.width( "B :" ) + 8;
+   this.lLabel.textAlignment = TextAlignment.Right | TextAlignment.VertCenter;
+   this.lList = new ViewList( this.imagesGroup );
+   this.lList.getMainViews();
+   this.lList.minWidth = 300;
+   this.lList.toolTip = T.viewL;
+   var lv = findView( TP.lId );
+   if ( lv == null || lv.isPreview || lv.image.isColor )
+   {
+      lv = guessView( L_CHANNEL, taken );
+      TP.lId = lv != null ? lv.id : "";
+   }
+   if ( lv != null )
+      this.lList.currentView = lv;
+   this.lList.onViewSelected = function( view )
+   {
+      TP.lId = ( view != null && !view.isNull ) ? view.id : "";
+      self.refresh();
+   };
+   var lRow = new HorizontalSizer;
+   lRow.spacing = 6;
+   lRow.add( this.lLabel );
+   lRow.add( this.lList, 100 );
+   this.imagesGroup.sizer.add( lRow );
+
    this.outStarless = new Edit( this.imagesGroup );
    this.outStarless.minWidth = outWidth;
    this.outStarless.toolTip = T.outStarless;
@@ -1523,6 +1751,16 @@ constructor()
    outRow.addStretch();
    this.imagesGroup.sizer.addSpacing( 4 );
    this.imagesGroup.sizer.add( outRow );
+   this.outStarlessL = new Edit( this.imagesGroup );
+   this.outStarlessL.minWidth = outWidth;
+   this.outStarlessL.toolTip = T.outStarlessL;
+   this.outStarlessL.onTextUpdated = function( text ) { TP.outStarlessL = text; };
+   var outLRow = new HorizontalSizer;
+   outLRow.spacing = 6;
+   outLRow.add( makeLabel( this.imagesGroup, L( "L sans étoiles :", "Starless L:" ), T.outStarlessL ) );
+   outLRow.add( this.outStarlessL );
+   outLRow.addStretch();
+   this.imagesGroup.sizer.add( outLRow );
 
    // --- Pipeline --------------------------------------------------------------
    this.pipeGroup = makeGroup( L( "Pipeline", "Pipeline" ) );
@@ -1538,6 +1776,7 @@ constructor()
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "sxtEnabled",
       L( "StarXTerminator : sans étoiles + étoiles", "StarXTerminator: starless + stars" ) ) );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtEnabled", "NoiseXTerminator", T.nxt ) );
+   this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "nxtLEnabled", "NoiseXTerminator (L)", T.nxtL ) );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "autoSTF",
       L( "Auto STF en fin de pipeline", "Auto STF at the end of the pipeline" ), T.autoSTF ) );
    this.pipeGroup.sizer.addSpacing( 6 );
@@ -1886,6 +2125,7 @@ updateControls()
       this.checks[k].checked = TP[k];
    this.outStarless.text = TP.outStarless;
    this.outStars.text = TP.outStars;
+   this.outStarlessL.text = TP.outStarlessL;
    this.bgName.text = TP.bgName;
    this.bgAuto.checked = TP.bgSource != "preview";
    this.bgFromPreview.checked = TP.bgSource == "preview";
@@ -1952,7 +2192,10 @@ refresh()
    this.checks.spccUseROI.enabled = TP.spccNeutralize && TP.bgEnabled;
    this.bxtGroup.enabled = TP.bxtEnabled;
    this.sxtGroup.enabled = TP.sxtEnabled;
-   this.nxtGroup.enabled = TP.nxtEnabled;
+   var useL = TP.lId.length > 0;
+   this.nxtGroup.enabled = TP.nxtEnabled || ( useL && TP.nxtLEnabled );
+   this.checks.nxtLEnabled.enabled = useL;
+   this.outStarlessL.enabled = useL;
    this.stfGroup.enabled = TP.autoSTF;
 
    // BlurXTerminator: Automatic PSF disables PSF Diameter.
