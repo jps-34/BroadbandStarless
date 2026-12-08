@@ -35,7 +35,9 @@ PACKAGES = [
                 "ChannelCombination, GraXpert AI background extraction, automatic sky background preview, "
                 "BackgroundNeutralization, BlurXTerminator (correct only), ImageSolver, "
                 "SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional "
-                "NoiseXTerminator, then an optional auto STF. Main settings of each tool in advanced mode, "
+                "NoiseXTerminator, then an optional auto STF. An optional L master gets its own linear line "
+                "(GraXpert, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. "
+                "Main settings of each tool in advanced mode, "
                 "source images left untouched. English or French interface. Requires the GraXpert process "
                 "and the RC Astro tools. Installs under Script > JPS > BroadbandStarless.",
     },

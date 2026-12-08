@@ -5,10 +5,10 @@
       <p>Add https://jps-34.github.io/BroadbandStarless/ under Resources &gt; Updates &gt; Manage Repositories.</p>
    </description>
    <platform os="all" arch="noarch" version="1.9.5:1.9.99">
-      <package fileName="BroadbandStarless-1.0.5-PI195.zip" sha1="6dc97c6e44019deb5dcd5e2f8281c9d8ce5739ad" type="script" releaseDate="20261114" serverURL="https://jps-34.github.io/BroadbandStarless/">
-         <title>BroadbandStarless 1.0.5 (PixInsight 1.9.5 and later)</title>
+      <package fileName="BroadbandStarless-1.1.0-PI195.zip" sha1="4e2f173d2ff1ee46101175c77c63d7af891a8668" type="script" releaseDate="20261208" serverURL="https://jps-34.github.io/BroadbandStarless/">
+         <title>BroadbandStarless 1.1.0 (PixInsight 1.9.5 and later)</title>
          <description>
-            <p>Builds a linear starless RGB image and a linear star image from three R, G and B masters: ChannelCombination, GraXpert AI background extraction, automatic sky background preview, BackgroundNeutralization, BlurXTerminator (correct only), ImageSolver, SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional NoiseXTerminator, then an optional auto STF. Main settings of each tool in advanced mode, source images left untouched. English or French interface. Requires the GraXpert process and the RC Astro tools. Installs under Script &gt; JPS &gt; BroadbandStarless.</p>
+            <p>Builds a linear starless RGB image and a linear star image from three R, G and B masters: ChannelCombination, GraXpert AI background extraction, automatic sky background preview, BackgroundNeutralization, BlurXTerminator (correct only), ImageSolver, SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional NoiseXTerminator, then an optional auto STF. An optional L master gets its own linear line (GraXpert, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. Main settings of each tool in advanced mode, source images left untouched. English or French interface. Requires the GraXpert process and the RC Astro tools. Installs under Script &gt; JPS &gt; BroadbandStarless.</p>
             <p>Copyright (c) 2026 Jacques Pouyaud. GNU GPL v3 or later. Source: https://github.com/jps-34/BroadbandStarless</p>
          </description>
       </package>
