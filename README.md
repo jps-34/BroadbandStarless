@@ -41,7 +41,8 @@ On a new RGB image built from the selected views:
    workspace; *Background neutralization* on the preview rectangle (*Region of interest*).
 8. **BlurXTerminator**: deconvolution.
 9. **StarXTerminator**: starless image and star image.
-10. **NoiseXTerminator** (optional, off by default): noise reduction on the starless image.
+10. **NoiseXTerminator** (optional, off by default): noise reduction on the starless image. NoiseXTerminator runs on the image surrounded by a 32-pixel mirror margin, removed afterwards: without it,
+    NoiseXTerminator leaves colour noise on the outermost rows and columns.
 11. **Auto STF** (optional, on by default): linked automatic screen stretch on the starless image
     and the background model; the star image gets the same STF as the starless image (an auto STF of
     its own makes no sense on an image whose median is zero). Display only: pixels are not changed.

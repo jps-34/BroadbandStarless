@@ -47,7 +47,8 @@ Sur une nouvelle image RGB construite à partir des vues choisies :
 8. **BlurXTerminator** : déconvolution.
 9. **StarXTerminator** : image sans étoiles et image des étoiles.
 10. **NoiseXTerminator** (optionnel, désactivé par défaut) : réduction du bruit sur l'image sans
-    étoiles.
+    étoiles. NoiseXTerminator travaille sur l'image entourée d'une marge miroir de 32 pixels, retirée ensuite : sans elle,
+    NoiseXTerminator laisse du bruit de couleur sur les dernières lignes et colonnes.
 11. **Auto STF** (optionnel, activé par défaut) : STF automatique liée sur l'image sans étoiles et
     le modèle de fond ; l'image des étoiles reçoit la même STF que l'image sans étoiles (une auto STF
     à part n'a pas de sens sur une image de médiane nulle). Affichage seulement : les pixels ne sont

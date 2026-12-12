@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 (2026-12-12)
+* NoiseXTerminator (RGB and L) runs on the image surrounded by a 32-pixel mirror margin, removed afterwards. The
+  outermost rows and columns no longer get colour noise. Image size and pixel registration are unchanged.
+
 ## 1.2.0 (2026-12-08)
 * The *Pipeline* group has two columns, **RGB** and **L**. Each step of the L line has its own checkbox (GraXpert,
   BlurXTerminator, StarXTerminator, NoiseXTerminator), all checked by default and active only when an L image is
