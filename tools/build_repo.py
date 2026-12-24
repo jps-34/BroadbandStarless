@@ -71,6 +71,8 @@ def main():
     ap.add_argument("--date", default=datetime.date.today().strftime("%Y%m%d"), help="release date YYYYMMDD")
     a = ap.parse_args()
     server = "https://%s.github.io/%s/" % (a.user, NAME)
+    # archives are served by jsDelivr from the release tag, which must exist on GitHub
+    archives = "https://cdn.jsdelivr.net/gh/%s/%s@v%s/docs/"
     outdir = os.path.join(ROOT, "docs")
     os.makedirs(outdir, exist_ok=True)
     for f in os.listdir(outdir):                      # drop archives from older releases
@@ -87,7 +89,7 @@ def main():
         print("%-40s sha1 %s" % (zname, sha1))
         lines += ['   <platform os="all" arch="noarch" version="%s">' % pkg["version"],
                   '      <package fileName="%s" sha1="%s" type="script" releaseDate="%s" serverURL="%s">'
-                  % (zname, sha1, a.date, escape(server)),
+                  % (zname, sha1, a.date, escape(archives % (a.user, NAME, v))),
                   '         <title>%s</title>' % escape(pkg["title"].format(v=v)),
                   '         <description>',
                   '            <p>%s</p>' % escape(pkg["desc"]),

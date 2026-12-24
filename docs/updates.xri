@@ -5,7 +5,7 @@
       <p>Add https://jps-34.github.io/BroadbandStarless/ under Resources &gt; Updates &gt; Manage Repositories.</p>
    </description>
    <platform os="all" arch="noarch" version="1.9.5:1.9.99">
-      <package fileName="BroadbandStarless-1.3.0-PI195.zip" sha1="8fb92dde34533c706caf6de4e58db35c4e921761" type="script" releaseDate="20261212" serverURL="https://jps-34.github.io/BroadbandStarless/">
+      <package fileName="BroadbandStarless-1.3.0-PI195.zip" sha1="8fb92dde34533c706caf6de4e58db35c4e921761" type="script" releaseDate="20261212" serverURL="https://cdn.jsdelivr.net/gh/jps-34/BroadbandStarless@v1.3.0/docs/">
          <title>BroadbandStarless 1.3.0 (PixInsight 1.9.5 and later)</title>
          <description>
             <p>Builds a linear starless RGB image and a linear star image from three R, G and B masters: ChannelCombination, GraXpert AI background extraction, automatic sky background preview, BackgroundNeutralization, BlurXTerminator (correct only), ImageSolver, SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional NoiseXTerminator, then an optional auto STF. An optional L master gets its own linear line (GraXpert, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. Main settings of each tool in advanced mode, source images left untouched. English or French interface. Requires the GraXpert process and the RC Astro tools. Installs under Script &gt; JPS &gt; BroadbandStarless.</p>

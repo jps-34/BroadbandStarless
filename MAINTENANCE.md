@@ -27,6 +27,10 @@ packaged, installed or run by the script.
 3. On GitHub: *Settings > Pages > Build and deployment > Deploy from a branch*, branch `main`,
    folder `/docs`. The PixInsight repository is then served at
    `https://jps-34.github.io/BroadbandStarless/`.
+   `updates.xri` is served by GitHub Pages; its `serverURL` makes PixInsight download the archive from
+   jsDelivr, at the release tag, because jsDelivr publishes download counts and GitHub Pages does not.
+   Push `main` and the tag together: without the tag on GitHub the archive cannot be downloaded.
+   Counts: `https://data.jsdelivr.com/v1/stats/packages/gh/jps-34/BroadbandStarless/versions`.
 
 4. Test: in PixInsight, *Resources > Updates > Manage Repositories*, add this URL, then
    *Check for Updates*. The *Allow unsigned update repositories* security option is required.
