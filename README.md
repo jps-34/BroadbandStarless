@@ -24,8 +24,15 @@ On a new RGB image built from the selected views:
 2. **GraXpert**: AI background extraction (*Replace image* always on inside the pipeline).
 3. **Sky background preview**: the script looks for the square of sky with the lowest, flattest
    signal (median level, dispersion and mean/median gap penalized, so stars and nebulosity are
-   avoided) and creates a preview on it, `Background` by default. An existing preview of one of the
-   masters can be used instead. The preview is then the reference of the next two steps.
+   avoided) and creates a preview on it, `Background` by default. With *Number of squares* above 1
+   (4 by default), the next best separate squares (no overlap, at least one square side apart) get
+   their own previews, `Background_2`, `Background_3`..., and every square is written as a FITS
+   keyword (`BGSQ1`, `BGSQ2`...) with its medians and R-G, B-G offsets in the console: only the best
+   one is used as reference, the others are there to compare the background in several places. With
+   an L master and *Search the squares on the L* (on by default), the L line runs first and the
+   squares are searched at the end of the L line, on the starless L: a faint background signal (IFN, diffuse
+   nebulosity) shows better on the L than on the RGB. An existing preview of one of the masters can
+   be used instead. The preview is then the reference of the next two steps.
 4. **BackgroundNeutralization**, reference = the preview. *Upper limit* is computed from the
    preview statistics (median + 3 σ per channel, σ from the MAD, the largest channel limit kept), so
    only the stars left in the square are rejected. *Working mode* defaults to *Target background*
@@ -48,7 +55,7 @@ On a new RGB image built from the selected views:
     its own makes no sense on an image whose median is zero). Display only: pixels are not changed.
 
 **Optional L line.** When an L master is selected, a copy of it follows its own line once the RGB
-image is finished: **GraXpert** and **BlurXTerminator** (same settings as the RGB line),
+image is finished (first, when the background squares are searched on the L): **GraXpert** and **BlurXTerminator** (same settings as the RGB line),
 **StarXTerminator** (starless only: the stars come from the RGB star image), **NoiseXTerminator** and
 the auto STF. In the *Pipeline* group the steps are shown in two columns, **RGB** and **L**: each L step has its own
 checkbox (all on by default), independent from the RGB one, while the tool settings are shared. No background neutralization, no *Correct Only*
@@ -67,7 +74,7 @@ Each tool is run on its own (no ProcessContainer), with the time of each step in
 | PixInsight | 1.9.5 and later (V8 JavaScript engine, ImageSolver 6.5) |
 | GraXpert process (DeepSkyForge) and GraXpert application | process requires GraXpert 4.0.0 or later |
 | BlurXTerminator, StarXTerminator, NoiseXTerminator | RC Astro, licensed separately |
-| Gaia DR3 and Gaia DR3/SP catalogs (local XPSD files) or an internet connection | for ImageSolver and SPCC |
+| Gaia DR4 and DR4/SP, or DR3 and DR3/SP catalogs (local XPSD files), or an internet connection | for ImageSolver and SPCC; with the automatic catalog and only a local DR4/SP or DR3/SP database, ImageSolver uses it before going online |
 
 Only the enabled tools need to be installed.
 
@@ -117,7 +124,7 @@ they can be matched one to one.
 | Group | Settings |
 |---|---|
 | GraXpert | Smoothing (default 0.0), Correction (Subtraction / Division), Show background, Disable GPU acceleration |
-| Background preview + BackgroundNeutralization | Preview name, Square size (px, default 100), Border margin (%, default 2), Structure weight; Lower limit, Automatic Upper limit (Sigmas above the median, default 3) or Upper limit, Working mode, Automatic Target background (preview median) or Target background |
+| Background preview + BackgroundNeutralization | Preview name, Square size (px, default 100), Border margin (%, default 2), Structure weight, Number of squares (default 4); Lower limit, Automatic Upper limit (Sigmas above the median, default 3) or Upper limit, Working mode, Automatic Target background (preview median) or Target background |
 | ImageSolver | Solve even when already solved (on by default), Distortion correction |
 | SpectrophotometricColorCalibration | Process icon, Red / Green / Blue filter, QE curve, Background neutralization, Region of interest = background preview, Generate graphs |
 | BlurXTerminator | Sharpen Stars, Adjust Star Halos, Automatic PSF, PSF Diameter, Sharpen Nonstellar |

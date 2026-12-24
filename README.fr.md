@@ -26,9 +26,15 @@ Sur une nouvelle image RGB construite à partir des vues choisies :
 2. **GraXpert** : retrait de gradient par IA (*Replace image* toujours activé dans le pipeline).
 3. **Preview de fond de ciel** : le script cherche le carré de ciel au signal le plus bas et le
    plus plat (niveau médian, dispersion et écart moyenne/médiane pénalisés, pour éviter étoiles et
-   nébulosité) et y crée une preview, `Background` par défaut. Une preview déjà posée sur un des
-   masters peut être reprise à la place. Cette preview sert ensuite de référence aux deux étapes
-   suivantes.
+   nébulosité) et y crée une preview, `Background` par défaut. Avec *Nombre de carrés* au-dessus de 1
+   (4 par défaut), les meilleurs carrés suivants, séparés (sans recouvrement, espacés d'au moins un
+   côté de carré), ont aussi leur preview, `Background_2`, `Background_3`..., et chaque carré est écrit
+   en mot-clé FITS (`BGSQ1`, `BGSQ2`...), avec ses médianes et ses écarts R-G, B-G dans la console :
+   seul le meilleur sert de référence, les autres servent à comparer le fond à plusieurs endroits.
+   Avec un master L et *Chercher les carrés sur la L* (coché par défaut), la ligne L passe en premier
+   et les carrés sont cherchés en fin de ligne L, sur la L sans étoiles : un fond faible (IFN, nébulosité
+   diffuse) se voit mieux sur la L que sur le RGB. Une preview déjà posée sur un des masters peut
+   être reprise à la place. Cette preview sert ensuite de référence aux deux étapes suivantes.
 4. **BackgroundNeutralization**, référence = la preview. *Upper limit* est calculé à partir des
    statistiques de la preview (médiane + 3 σ par canal, σ issu de la MAD, la plus grande des bornes
    retenue), pour ne rejeter que les étoiles restées dans le carré. *Working mode* est par défaut
@@ -55,7 +61,7 @@ Sur une nouvelle image RGB construite à partir des vues choisies :
     pas modifiés.
 
 **Ligne L optionnelle.** Quand un master L est choisi, une copie suit sa propre ligne une fois
-l'image RGB terminée : **GraXpert** et **BlurXTerminator** (mêmes réglages que la ligne RGB),
+l'image RGB terminée (en premier quand les carrés de fond sont cherchés sur la L) : **GraXpert** et **BlurXTerminator** (mêmes réglages que la ligne RGB),
 **StarXTerminator** (sans étoiles seulement : les étoiles viennent de l'image d'étoiles RGB),
 **NoiseXTerminator** et l'auto STF. Dans le groupe *Pipeline*, les étapes sont présentées en deux colonnes,
 **RGB** et **L** : chaque étape de la L a sa propre case (toutes cochées par défaut), indépendante de celle du RGB, les
@@ -77,7 +83,7 @@ et *Pause/Abort* pris en compte entre deux étapes. Les résultats s'appellent `
 | PixInsight | 1.9.5 et suivants (moteur JavaScript V8, ImageSolver 6.5) |
 | Process GraXpert (DeepSkyForge) et application GraXpert | le process exige GraXpert 4.0.0 ou plus récent |
 | BlurXTerminator, StarXTerminator, NoiseXTerminator | RC Astro, licences à part |
-| Catalogues Gaia DR3 et Gaia DR3/SP (fichiers XPSD locaux) ou connexion internet | pour ImageSolver et SPCC |
+| Catalogues Gaia DR4 et DR4/SP, ou DR3 et DR3/SP (fichiers XPSD locaux), ou connexion internet | pour ImageSolver et SPCC ; en catalogue automatique avec seulement une base DR4/SP ou DR3/SP locale, ImageSolver s'en sert avant d'aller en ligne |
 
 Seuls les outils activés doivent être installés.
 
@@ -130,7 +136,7 @@ Le *mode avancé* affiche :
 | Groupe | Réglages |
 |---|---|
 | GraXpert | Smoothing (défaut 0.0), Correction (Subtraction / Division), Show background, Disable GPU acceleration |
-| Preview de fond + BackgroundNeutralization | Nom de la preview, Taille du carré (px, défaut 100), Marge de bord (%, défaut 2), Poids structure ; Lower limit, Upper limit automatique (Sigmas au-dessus de la médiane, défaut 3) ou Upper limit, Working mode, Target background automatique (médiane de la preview) ou Target background |
+| Preview de fond + BackgroundNeutralization | Nom de la preview, Taille du carré (px, défaut 100), Marge de bord (%, défaut 2), Poids structure, Nombre de carrés (défaut 4) ; Lower limit, Upper limit automatique (Sigmas au-dessus de la médiane, défaut 3) ou Upper limit, Working mode, Target background automatique (médiane de la preview) ou Target background |
 | ImageSolver | Résoudre même si déjà résolue (activé par défaut), Distortion correction |
 | SpectrophotometricColorCalibration | Icône de process, Red / Green / Blue filter, QE curve, Background neutralization, Region of interest = preview de fond, Generate graphs |
 | BlurXTerminator | Sharpen Stars, Adjust Star Halos, Automatic PSF, PSF Diameter, Sharpen Nonstellar |

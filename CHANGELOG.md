@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.1 (2026-12-24)
+* ImageSolver: with the automatic catalog and no usable local Gaia DR4 or DR3 database, a local Gaia DR4/SP or DR3/SP
+  database (installed for SPCC) is used before the online catalog.
+
+## 1.4.0 (not published separately)
+* Several background squares: *Number of squares* (4 by default) gives the next best separate squares their own
+  previews (`Background_2`...) and FITS keywords (`BGSQ1`...), with their medians and R-G, B-G offsets in the console.
+  The best one stays the BackgroundNeutralization and SPCC reference.
+* With an L master, the squares are searched on the starless L at the end of its line (*Search the squares on the L*,
+  on by default): the L line runs first and the RGB line reuses its squares. Both starless images carry the previews and the keywords.
+
 ## 1.3.0 (2026-12-12)
 * NoiseXTerminator (RGB and L) runs on the image surrounded by a 32-pixel mirror margin, removed afterwards. The
   outermost rows and columns no longer get colour noise. Image size and pixel registration are unchanged.

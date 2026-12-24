@@ -12,7 +12,7 @@
    images are left untouched. Interface in English or French.
 
 /*
- * BroadbandStarless.js  v1.3.0
+ * BroadbandStarless.js  v1.4.1
  * Copyright (c) 2026 Jacques Pouyaud.
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Free software under the GNU General Public License, version 3 or (at your
@@ -21,6 +21,8 @@
  * under the direction of Jacques Pouyaud.
  * https://github.com/jps-34/BroadbandStarless
  *
+ * v1.4.1: ImageSolver uses a local spectrophotometric Gaia database before going online.
+ * v1.4.0: several background squares, searched on the starless L when an L is selected.
  * v1.3.0: NoiseXTerminator runs inside a mirror margin: clean image edges.
  * v1.2.0: Pipeline in two columns, RGB and L, each L step with its own checkbox.
  * v1.1.0: optional L master with its own linear line (starless L image).
@@ -81,7 +83,7 @@
 #include <pjsr/UndoFlag.jsh>
 
 var SCRIPT_TITLE = "BroadbandStarless";
-var SCRIPT_VERSION = "1.3.0";
+var SCRIPT_VERSION = "1.4.1";
 var LANG_KEY = "BroadbandStarless/language";
 var SETTINGS_KEY = "BroadbandStarless/settings";
 var LANG = "en";
@@ -170,6 +172,8 @@ var DEFAULTS = {
    bgSize: 100,
    bgMargin: 2.0,
    bgWeight: 1.0,
+   bgCount: 4,                // number of separate background squares (previews); the best one is the reference
+   bgFromL: true,             // with an L master: search the squares on the starless L at the end of its line, L line first
    bnLow: 0.0,
    bnAutoHigh: true,          // Upper limit = max over channels of (median + bnSigmas x 1.4826 MAD) on the preview
    bnSigmas: 3.0,
@@ -662,10 +666,14 @@ function squareStats( img, x0, y0, s, weight )
    return { x0: x0, y0: y0, score: score, medians: medians };
 }
 
-// Finds the square of 'size' pixels with the lowest score, a border margin
-// (percent of width/height) excluded: coarse grid first, then refinement
-// around the best candidates. Returns { rect, medians }.
-function findBackgroundSquare( view, size, marginPct, weight )
+// Finds up to 'count' separate squares of 'size' pixels with the lowest scores,
+// a border margin (percent of width/height) excluded: coarse grid first, then
+// refinement around the best candidates. The first square is the best one (the
+// one a single search returns); the others are taken in score order among all
+// tested positions, each at least one square side away from those already kept
+// (no overlap, no adjacent squares). Returns { squares: [ { rect, medians, score } ],
+// tested }.
+function findBackgroundSquares( view, size, marginPct, weight, count )
 {
    var img = view.image;
    var W = img.width, H = img.height;
@@ -703,6 +711,7 @@ function findBackgroundSquare( view, size, marginPct, weight )
       var fine = Math.max( 4, Math.round( s / 4 ) );
       var best = cands[0];
       var seen = {};
+      var all = cands.slice();
       for ( var k = 0; k < keep; ++k )
       {
          var c = cands[k];
@@ -717,14 +726,36 @@ function findBackgroundSquare( view, size, marginPct, weight )
                   continue;
                seen[key] = true;
                var r = squareStats( img, x0, y0, s, weight );
+               all.push( r );
                if ( r.score < best.score )
                   best = r;
             }
          checkAbort();
       }
       img.resetSelections();
-      return { rect: new Rect( best.x0, best.y0, best.x0 + s, best.y0 + s ),
-               medians: best.medians, tested: cands.length + Object.keys( seen ).length };
+
+      // Separate squares: the best one first, then the next scores whose
+      // origin is at least 2 x s away (Chebyshev) from every kept square.
+      var n = Math.max( 1, Math.round( count ) );
+      var kept = [ best ];
+      if ( n > 1 )
+      {
+         all.sort( function( a, b ) { return a.score - b.score; } );
+         for ( var q = 0; q < all.length && kept.length < n; ++q )
+         {
+            var ok = true;
+            for ( var t = 0; t < kept.length && ok; ++t )
+               if ( Math.max( Math.abs( all[q].x0 - kept[t].x0 ), Math.abs( all[q].y0 - kept[t].y0 ) ) < 2 * s )
+                  ok = false;
+            if ( ok )
+               kept.push( all[q] );
+         }
+      }
+      var squares = [];
+      for ( var u = 0; u < kept.length; ++u )
+         squares.push( { rect: new Rect( kept[u].x0, kept[u].y0, kept[u].x0 + s, kept[u].y0 + s ),
+                         medians: kept[u].medians, score: kept[u].score } );
+      return { squares: squares, tested: cands.length + Object.keys( seen ).length };
    }
    catch ( e )
    {
@@ -740,6 +771,64 @@ function previewRect( fullId )
    if ( pv == null || !pv.isPreview )
       throw new Error( L( "Preview de fond introuvable : ", "Background preview not found: " ) + fullId );
    return pv.window.previewRect( pv );
+}
+
+// Previews on the squares: the best one gets 'name', the others name_2, name_3...
+// Returns the full id of the best one.
+function createSquarePreviews( view, squares, name )
+{
+   var w = view.window, first = "";
+   for ( var k = 0; k < squares.length; ++k )
+   {
+      var pv = w.createPreview( squares[k].rect, ( k == 0 ) ? name : name + "_" + ( k + 1 ) );
+      if ( k == 0 )
+         first = view.id + "->" + pv.id;
+   }
+   return first;
+}
+
+// Console line per square: rectangle and per-channel medians on 'view'; on a
+// color image also R-G and B-G, the color offsets between squares.
+function logSquares( view, squares )
+{
+   var img = view.image;
+   var s = squares[0].rect.width;
+   for ( var k = 0; k < squares.length; ++k )
+   {
+      var r = squares[k].rect;
+      var st = squareStats( img, r.x0, r.y0, s, 0 );
+      var m = st.medians;
+      var msg = format( L( "Carré %d%s : x %d-%d, y %d-%d", "Square %d%s: x %d-%d, y %d-%d" ),
+                        k + 1, ( k == 0 ) ? L( " (référence)", " (reference)" ) : "", r.x0, r.x1, r.y0, r.y1 );
+      if ( m.length == 3 )
+         msg += format( L( " ; médianes R %.6f, G %.6f, B %.6f ; R-G %+.2e, B-G %+.2e",
+                           "; medians R %.6f, G %.6f, B %.6f; R-G %+.2e, B-G %+.2e" ),
+                        m[0], m[1], m[2], m[0] - m[1], m[2] - m[1] );
+      else
+         msg += format( L( " ; médiane %.6f", "; median %.6f" ), m[0] );
+      bbLog( msg );
+   }
+   img.resetSelections();
+}
+
+// FITS keywords BGSQ1, BGSQ2... = "x0,y0,x1,y1" of each square (BGSQ1 = the
+// reference), plus BGSQSRC = image the squares were searched on: they survive
+// a save and the later processing, unlike previews.
+function addSquareKeywords( window, squares, source )
+{
+   var kw = [];
+   var old = window.keywords;
+   for ( var i = 0; i < old.length; ++i )
+      if ( !/^BGSQ/.test( old[i].name ) )
+         kw.push( old[i] );
+   for ( var k = 0; k < squares.length; ++k )
+   {
+      var r = squares[k].rect;
+      kw.push( new FITSKeyword( "BGSQ" + ( k + 1 ), "'" + r.x0 + "," + r.y0 + "," + r.x1 + "," + r.y1 + "'",
+                                ( k == 0 ) ? "Background square x0,y0,x1,y1 (reference)" : "Background square x0,y0,x1,y1" ) );
+   }
+   kw.push( new FITSKeyword( "BGSQSRC", "'" + source + "'", "Image the background squares were searched on" ) );
+   window.keywords = kw;
 }
 
 // ============================================================================
@@ -802,6 +891,55 @@ function makeBlurX( p, correctOnly )
    return P;
 }
 
+// Asks the Gaia process whether a local data release is installed and usable.
+function gaiaReleaseValid( release )
+{
+   if ( typeof Gaia == "undefined" || release === undefined )
+      return false;
+   try
+   {
+      var G = new Gaia;
+      G.command = "get-info";
+      G.dataRelease = release;
+      G.verbosity = 0;
+      G.executeGlobal();
+      return G.isValid;
+   }
+   catch ( e )
+   {
+      return false;
+   }
+}
+
+// Local fallback for the automatic catalog. With no usable astrometric Gaia
+// database (DR4 or DR3), the automatic catalog of ImageSolver goes online,
+// even when a spectrophotometric database installed for SPCC (DR4/SP or
+// DR3/SP) holds the positions of the stars. In that case only, solve with
+// that local database instead. Any other setting is left as it is.
+function useLocalSpectrophotometricCatalog( cfg )
+{
+   if ( typeof CatalogMode == "undefined" || cfg.catalogMode != CatalogMode.Automatic )
+      return;
+   if ( typeof Gaia == "undefined" || gaiaReleaseValid( Gaia.DataRelease_BestAvailable ) )
+      return;
+   var candidates = [ [ Gaia.DataRelease_4_SP, "GaiaDR4SP_XPSD", "Gaia DR4/SP" ],
+                      [ Gaia.DataRelease_3_SP, "GaiaDR3SP_XPSD", "Gaia DR3/SP" ] ];
+   for ( var i = 0; i < candidates.length; ++i )
+   {
+      var c = candidates[i];
+      if ( c[0] === undefined || typeof CatalogRegistry == "undefined" || CatalogRegistry.findById( c[1] ) === null )
+         continue;
+      if ( gaiaReleaseValid( c[0] ) )
+      {
+         cfg.catalogMode = CatalogMode.LocalXPSDServer;
+         cfg.catalog = c[1];
+         bbLog( L( "ImageSolver : pas de base Gaia astrométrique locale utilisable, résolution avec la base locale " + c[2] + " au lieu du catalogue en ligne.",
+                   "ImageSolver: no usable local astrometric Gaia database, solving with the local " + c[2] + " database instead of the online catalog." ) );
+         return;
+      }
+   }
+}
+
 // Plate solving with the ImageSolver engine (library mode, no dialog). The
 // engine reads focal length, pixel size and coordinates from the image
 // metadata and the solver settings saved by the ImageSolver script; only the
@@ -811,6 +949,7 @@ function runImageSolver( window, p )
    var engine = new ImageSolver;
    engine.initialize( window, false /*prioritizeSettings*/ );
    var cfg = engine.solverCfg;
+   useLocalSpectrophotometricCatalog( cfg );
    function set( key, value )
    {
       if ( cfg !== undefined && cfg !== null && key in cfg )
@@ -1026,30 +1165,35 @@ function buildSteps( p )
    if ( p.bgEnabled )
       steps.push( { name: L( "Preview de fond", "Background preview" ), run: function( ctx )
       {
-         var rect, medians = null;
+         var name = validId( ctx.p.bgName ) ? ctx.p.bgName : "Background";
          if ( ctx.p.bgSource == "preview" )
          {
-            rect = previewRect( ctx.p.bgPreviewId );
+            var rect = previewRect( ctx.p.bgPreviewId );
             bbLog( L( "Preview reprise de ", "Preview taken from " ) + ctx.p.bgPreviewId );
+            var pv = ctx.target.window.createPreview( rect, name );
+            ctx.previewId = ctx.target.id + "->" + pv.id;
+            ctx.roi = rect;
+            bbLog( format( L( "Preview %s : x %d-%d, y %d-%d", "Preview %s: x %d-%d, y %d-%d" ),
+                           ctx.previewId, rect.x0, rect.x1, rect.y0, rect.y1 ) );
+            return;
          }
+         if ( ctx.squares != null )
+            bbLog( format( L( "%d carré(s) de fond repris de la recherche sur la L", "%d background square(s) taken from the search on the L" ),
+                           ctx.squares.length ) );
          else
          {
-            var r = findBackgroundSquare( ctx.target, ctx.p.bgSize, ctx.p.bgMargin, ctx.p.bgWeight );
-            rect = r.rect;
-            medians = r.medians;
+            var r = findBackgroundSquares( ctx.target, ctx.p.bgSize, ctx.p.bgMargin, ctx.p.bgWeight, ctx.p.bgCount );
+            ctx.squares = r.squares;
+            ctx.squareSource = "RGB";
             bbLog( format( L( "%d carrés testés", "%d squares tested" ), r.tested ) );
          }
-         var w = ctx.target.window;
-         var name = validId( ctx.p.bgName ) ? ctx.p.bgName : "Background";
-         var pv = w.createPreview( rect, name );
-         ctx.previewId = ctx.target.id + "->" + pv.id;
-         ctx.roi = rect;
-         var msg = format( L( "Preview %s : x %d-%d, y %d-%d", "Preview %s: x %d-%d, y %d-%d" ),
-                           ctx.previewId, rect.x0, rect.x1, rect.y0, rect.y1 );
-         if ( medians != null )
-            msg += format( L( " ; médianes R %.6f, G %.6f, B %.6f", "; medians R %.6f, G %.6f, B %.6f" ),
-                           medians[0], medians[1], medians[2] );
-         bbLog( msg );
+         if ( ctx.squares.length < ctx.p.bgCount )
+            bbLog( format( L( "%d carré(s) séparé(s) trouvé(s) sur %d demandés", "%d separate square(s) found out of %d requested" ),
+                           ctx.squares.length, Math.round( ctx.p.bgCount ) ) );
+         ctx.previewId = createSquarePreviews( ctx.target, ctx.squares, name );
+         ctx.roi = ctx.squares[0].rect;
+         bbLog( L( "Preview de référence : ", "Reference preview: " ) + ctx.previewId );
+         logSquares( ctx.target, ctx.squares );
       } } );
 
    if ( p.bgEnabled )
@@ -1160,7 +1304,10 @@ function buildSteps( p )
 
 // Steps of the optional L line, run on a copy of the L master. Same context
 // shape as the RGB steps; GraXpert and BlurXTerminator use the RGB settings.
-function buildLSteps( p )
+// With 'searchBg', the background squares are searched at the end of the L line,
+// on the starless (and denoised) L: there the score reads the faint background
+// signal itself, without stars and noise dominating it.
+function buildLSteps( p, searchBg )
 {
    var steps = [];
 
@@ -1178,6 +1325,7 @@ function buildLSteps( p )
             ctx.backgrounds.push( extra[i].mainView );
          }
       } } );
+
 
    if ( p.bxtLEnabled )
       steps.push( { name: "BlurXTerminator (L)", run: function( ctx )
@@ -1203,6 +1351,15 @@ function buildLSteps( p )
       {
          if ( !executeNoiseXMirrored( makeNoiseXL( ctx.p ), ctx.target ) )
             throw new Error( "NoiseXTerminator (L)" + L( " a échoué", " failed" ) );
+      } } );
+
+   if ( searchBg )
+      steps.push( { name: L( "Carrés de fond (L)", "Background squares (L)" ), run: function( ctx )
+      {
+         var r = findBackgroundSquares( ctx.target, ctx.p.bgSize, ctx.p.bgMargin, ctx.p.bgWeight, ctx.p.bgCount );
+         ctx.squares = r.squares;
+         bbLog( format( L( "%d carrés testés", "%d squares tested" ), r.tested ) );
+         logSquares( ctx.target, ctx.squares );
       } } );
 
    return steps;
@@ -1303,7 +1460,10 @@ function runPipeline( p )
 {
    validate( p );
    var steps = buildSteps( p );
-   var lSteps = ( p.lId.length > 0 ) ? buildLSteps( p ) : null;
+   // Background squares from the L: the L line runs first and the RGB line reuses
+   // its squares. Otherwise the L line runs last, as before.
+   var lFirst = p.lId.length > 0 && p.bgEnabled && p.bgSource != "preview" && p.bgFromL;
+   var lSteps = ( p.lId.length > 0 ) ? buildLSteps( p, lFirst ) : null;
    console.show();
    try { console.abortEnabled = true; } catch ( e ) {}
    var t0 = Date.now();
@@ -1311,9 +1471,14 @@ function runPipeline( p )
         steps.map( function( s ) { return s.name; } ).join( " > " ) );
    if ( lSteps != null )
       bbLog( "<b>" + L( "Ligne L", "L line" ) + "</b> : " + p.lId + " > " +
-           lSteps.map( function( s ) { return s.name; } ).join( " > " ) );
+           lSteps.map( function( s ) { return s.name; } ).join( " > " ) +
+           ( lFirst ? L( " (avant le RGB)", " (before the RGB)" ) : "" ) );
    try
    {
+      // L line first when the background squares come from it: an L failure then
+      // stops the run before the RGB line.
+      var lRes = lFirst ? runLLine( p, lSteps ) : null;
+
       // 1. ChannelCombination: a new RGB window.
       bbLog( "<end><cbr><b>--- ChannelCombination</b>" );
       var before = windowIdSet();
@@ -1330,7 +1495,8 @@ function runPipeline( p )
                    ( Date.now() - t ) / 1000, target.id ) );
       checkAbort();
 
-      var ctx = { p: p, target: target, roi: null, previewId: "", backgrounds: [], stars: null };
+      var ctx = { p: p, target: target, roi: null, previewId: "", backgrounds: [], stars: null,
+                  squares: ( lRes != null ) ? lRes.squares : null, squareSource: "L" };
 
       for ( var s = 0; s < steps.length; ++s )
       {
@@ -1342,6 +1508,8 @@ function runPipeline( p )
       }
 
       target.id = uniqueId( p.outStarless );
+      if ( ctx.squares != null )
+         addSquareKeywords( target.window, ctx.squares, ctx.squareSource );
 
       // Auto STF at the end: starless image and background model. The star
       // image gets the STF of the starless image, not an auto STF of its own: with
@@ -1366,7 +1534,9 @@ function runPipeline( p )
          }
       }
 
-      var lTarget = ( lSteps != null ) ? runLLine( p, lSteps ) : null;
+      if ( lRes == null && lSteps != null )
+         lRes = runLLine( p, lSteps );
+      var lTarget = ( lRes != null ) ? lRes.target : null;
 
       bbLog( format( L( "<end><cbr><b>Terminé en %.1f s : %s%s%s</b>", "<end><cbr><b>Done in %.1f s: %s%s%s</b>" ),
                    ( Date.now() - t0 ) / 1000, target.id,
@@ -1381,7 +1551,9 @@ function runPipeline( p )
 
 // L line: a copy of the L master goes through the L steps, then gets its own
 // auto STF. Run after the RGB image is finished, so an L failure leaves the RGB
-// results complete.
+// results complete, except when the background squares are searched on the L:
+// it then runs first. The squares found become previews and keywords of the
+// starless L. Returns { target, squares }.
 function runLLine( p, lSteps )
 {
    bbLog( "<end><cbr><b>--- " + L( "Copie de la L", "L copy" ) + "</b>" );
@@ -1391,7 +1563,7 @@ function runLLine( p, lSteps )
    bbLog( L( "Copie de ", "Copy of " ) + src.id + " : " + target.id );
    checkAbort();
 
-   var ctx = { p: p, target: target, roi: null, previewId: "", backgrounds: [], stars: null };
+   var ctx = { p: p, target: target, roi: null, previewId: "", backgrounds: [], stars: null, squares: null };
    for ( var s = 0; s < lSteps.length; ++s )
    {
       bbLog( "<end><cbr><b>--- " + lSteps[s].name + "</b>" );
@@ -1402,6 +1574,12 @@ function runLLine( p, lSteps )
    }
 
    target.id = uniqueId( p.outStarlessL );
+   if ( ctx.squares != null )
+   {
+      var name = validId( p.bgName ) ? p.bgName : "Background";
+      createSquarePreviews( target, ctx.squares, name );
+      addSquareKeywords( target.window, ctx.squares, "L" );
+   }
 
    if ( p.autoSTF )
    {
@@ -1413,7 +1591,7 @@ function runLLine( p, lSteps )
                          "Auto STF on %s: shadows %.6f, midtones %.6f" ), list[b].id, r.c0, r.m ) );
       }
    }
-   return target;
+   return { target: target, squares: ctx.squares };
 }
 
 // ============================================================================
@@ -1484,6 +1662,23 @@ function tips()
       bgName: L( "<p>Identifiant de la preview créée sur l'image RGB.</p>",
                  "<p>Identifier of the preview created on the RGB image.</p>" ),
       bgSize: L( "<p>Côté du carré de fond, en pixels.</p>", "<p>Side of the background square, in pixels.</p>" ),
+      bgCount: L( "<p>Nombre de carrés de fond séparés (sans recouvrement, espacés d'au moins un côté de carré). Chacun " +
+                  "devient une preview (le meilleur garde le nom de la preview, les autres reçoivent _2, _3...) et un " +
+                  "mot-clé FITS BGSQ1, BGSQ2... Seul le meilleur sert de référence à BackgroundNeutralization et à " +
+                  "SPCC ; les autres permettent de comparer le fond à plusieurs endroits (médianes et écarts R-G, B-G " +
+                  "dans la console).</p>",
+                  "<p>Number of separate background squares (no overlap, at least one square side apart). Each one " +
+                  "becomes a preview (the best one keeps the preview name, the others get _2, _3...) and a FITS keyword " +
+                  "BGSQ1, BGSQ2... Only the best one is the BackgroundNeutralization and SPCC reference; the others " +
+                  "let you compare the background in several places (medians and R-G, B-G offsets in the console).</p>" ),
+      bgFromL: L( "<p>Avec une image L : la ligne L passe en premier et les carrés de fond sont cherchés en fin de ligne, " +
+                  "sur la L sans étoiles. La L a le meilleur rapport signal sur bruit : un fond faible (IFN, " +
+                  "nébulosité diffuse) s'y voit mieux que sur le RGB, et la recherche l'évite mieux. Le RGB reprend " +
+                  "les mêmes carrés ; ils sont posés en previews et en mots-clés sur les deux images sans étoiles.</p>",
+                  "<p>With an L image: the L line runs first and the background squares are searched at the end of " +
+                  "its line, on the starless L. The L has the best signal-to-noise ratio: a faint background signal (IFN, diffuse " +
+                  "nebulosity) shows better there than on the RGB, so the search avoids it better. The RGB reuses the " +
+                  "same squares; they are placed as previews and keywords on both starless images.</p>" ),
       bgMargin: L( "<p>Bord de l'image exclu de la recherche, en pourcentage de la largeur et de la hauteur " +
                    "(artefacts de bord d'empilement).</p>",
                    "<p>Image border excluded from the search, in percent of width and height (stacking edge " +
@@ -1536,10 +1731,13 @@ function tips()
                "without sharpening them.</p>" ),
       solve: L( "<p>Résolution astrométrique par le script ImageSolver de PixInsight, à partir des métadonnées de " +
                 "l'image (focale, taille de pixel, coordonnées). Sautée si l'image RGB a déjà une solution, " +
-                "héritée des masters.</p>",
+                "héritée des masters. Le catalogue est celui réglé dans ImageSolver ; en mode automatique sans base " +
+                "Gaia DR4 ou DR3 locale, une base Gaia DR4/SP ou DR3/SP locale sert avant le catalogue en ligne.</p>",
                 "<p>Plate solving with the PixInsight ImageSolver script, from the image metadata (focal length, " +
                 "pixel size, coordinates). By default the image is solved even when it already inherits a " +
-                "solution from the masters (advanced mode checkbox).</p>" ),
+                "solution from the masters (advanced mode checkbox). The catalog is the one set in ImageSolver; with " +
+                "the automatic catalog and no local Gaia DR4 or DR3 database, a local Gaia DR4/SP or DR3/SP database " +
+                "is used before the online catalog.</p>" ),
       solveForce: L( "<p>Résout même si l'image a déjà une solution astrométrique.</p>",
                      "<p>Solves even when the image already has an astrometric solution.</p>" ),
       solveDistortion: L( "<p>Distortion correction d'ImageSolver (splines), recommandée avec des optiques " +
@@ -1893,6 +2091,8 @@ constructor()
    bgRow.add( this.bgFromPreview );
    bgRow.add( this.bgPreviewList, 100 );
    this.bgGroup.sizer.add( bgRow );
+   this.bgGroup.sizer.add( makeCheck( this.bgGroup, "bgFromL",
+      L( "Chercher les carrés sur la L (ligne L en premier)", "Search the squares on the L (L line first)" ), T.bgFromL ) );
 
    // --- Advanced: GraXpert ----------------------------------------------------
    this.gxGroup = makeGroup( "GraXpert" );
@@ -1919,6 +2119,7 @@ constructor()
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgSize", L( "Taille du carré (px) :", "Square size (px):" ), 16, 1000, 0, T.bgSize ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgMargin", L( "Marge de bord (%) :", "Border margin (%):" ), 0, 25, 1, T.bgMargin ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgWeight", L( "Poids structure :", "Structure weight:" ), 0, 5, 2, T.bgWeight ) );
+   this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgCount", L( "Nombre de carrés :", "Number of squares:" ), 1, 8, 0, T.bgCount ) );
    this.bgAdvGroup.sizer.addSpacing( 4 );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bnLow", "Lower limit:", 0, 1, 7, T.bn ) );
    this.bgAdvGroup.sizer.add( makeCheck( this.bgAdvGroup, "bnAutoHigh",
@@ -2268,6 +2469,8 @@ refresh()
    n.bgSize.enabled = TP.bgSource != "preview";
    n.bgMargin.enabled = TP.bgSource != "preview";
    n.bgWeight.enabled = TP.bgSource != "preview";
+   n.bgCount.enabled = TP.bgSource != "preview";
+   this.checks.bgFromL.enabled = TP.bgEnabled && useL && TP.bgSource != "preview";
    n.bnSigmas.enabled = TP.bnAutoHigh;
    n.bnHigh.enabled = !TP.bnAutoHigh;
    this.checks.bnAutoTarget.enabled = TP.bnMode == "TargetBackground";
