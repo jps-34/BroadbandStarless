@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 (2026-12-29)
+* Gradient correction: SpectrophotometricFluxCalibration and MultiscaleGradientCorrection with the MARS database
+  replace GraXpert, on the RGB image and on the L. New requirements: a MARS database set as the default files of
+  MultiscaleGradientCorrection, and a local Gaia DR4/SP or DR3/SP database.
+* ImageSolver now runs right after ChannelCombination, and also on the L line: the gradient correction needs a plate solution.
+* New *L filter* setting for the flux calibration of the L; the R, G, B filters and the sensor are those of SPCC.
+* PixInsight 1.9.6 or later, up to date, is required.
+* Signed with my CPD identity `jps-34` (script and update repository). ImageSolver is called through its signed
+  library, so its updates do not invalidate the signature.
+* Settings and process icons of earlier versions are read: a gradient step switched off stays off.
+
 ## 1.4.1 (2026-12-24)
 * ImageSolver: with the automatic catalog and no usable local Gaia DR4 or DR3 database, a local Gaia DR4/SP or DR3/SP
   database (installed for SPCC) is used before the online catalog.

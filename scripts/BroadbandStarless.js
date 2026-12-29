@@ -2,17 +2,18 @@
 
 #feature-id    BroadbandStarless : JPS > BroadbandStarless
 #feature-info  Builds a linear starless RGB image and a linear star image from three \
-   R, G and B masters: ChannelCombination, GraXpert background extraction, automatic \
+   R, G and B masters: ChannelCombination, ImageSolver, \
+   SpectrophotometricFluxCalibration, MultiscaleGradientCorrection (MARS), automatic \
    background preview, BackgroundNeutralization, BlurXTerminator (correct only), \
-   ImageSolver, SpectrophotometricColorCalibration, BlurXTerminator, \
+   SpectrophotometricColorCalibration, BlurXTerminator, \
    StarXTerminator and optional NoiseXTerminator, then an optional auto STF. \
-   An optional L master gets its own linear line (GraXpert, BlurXTerminator, \
+   An optional L master gets its own linear line (the same gradient correction, BlurXTerminator, \
    StarXTerminator, NoiseXTerminator) and gives a separate starless L image. \
    The main settings of each tool are reachable in advanced mode and the source \
    images are left untouched. Interface in English or French.
 
 /*
- * BroadbandStarless.js  v1.4.1
+ * BroadbandStarless.js  v1.5.0
  * Copyright (c) 2026 Jacques Pouyaud.
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Free software under the GNU General Public License, version 3 or (at your
@@ -21,6 +22,8 @@
  * under the direction of Jacques Pouyaud.
  * https://github.com/jps-34/BroadbandStarless
  *
+ * v1.5.0: MultiscaleGradientCorrection with the MARS database replaces GraXpert;
+ *   signed with the CPD identity jps-34; PixInsight 1.9.6 or later.
  * v1.4.1: ImageSolver uses a local spectrophotometric Gaia database before going online.
  * v1.4.0: several background squares, searched on the starless L when an L is selected.
  * v1.3.0: NoiseXTerminator runs inside a mirror margin: clean image edges.
@@ -34,28 +37,32 @@
  * ----------------------------------------------------------------------------
  * Pipeline, on a new RGB image built from the selected R, G and B views:
  *   1. ChannelCombination (astrometric solution inherited from the sources);
- *   2. GraXpert, AI background extraction (Replace image forced on);
- *   3. background preview: a square of clean sky is searched automatically
+ *   2. ImageSolver (forced by default; optionally skipped when the image
+ *      already carries a solution);
+ *   3. SpectrophotometricFluxCalibration, required by the next step, with the
+ *      filters and the sensor chosen for SPCC;
+ *   4. MultiscaleGradientCorrection, with the MARS database files configured in
+ *      that process, automatic scale factors and edge correction;
+ *   5. background preview: a square of clean sky is searched automatically
  *      (or taken from an existing preview of one of the sources) and created
  *      as a preview of the RGB image;
- *   4. BackgroundNeutralization, with that preview as reference: Upper limit
+ *   6. BackgroundNeutralization, with that preview as reference: Upper limit
  *      from the preview statistics (median + k sigma), Target background mode
  *      with the preview median as target by default;
- *   5. BlurXTerminator, Correct Only;
- *   6. ImageSolver (forced by default; optionally skipped when the image
- *      already carries a solution);
- *   7. SpectrophotometricColorCalibration, background neutralization on the
+ *   7. BlurXTerminator, Correct Only;
+ *   8. SpectrophotometricColorCalibration, background neutralization on the
  *      preview rectangle; the filter and sensor curves come from a process
  *      icon chosen by the user, or from the process defaults;
- *   8. BlurXTerminator (sharpening);
- *   9. StarXTerminator, starless + star image;
- *  10. NoiseXTerminator (optional, off by default);
- *  11. optional auto STF (linked) on the starless image and the background
+ *   9. BlurXTerminator (sharpening);
+ *  10. StarXTerminator, starless + star image;
+ *  11. NoiseXTerminator (optional, off by default);
+ *  12. optional auto STF (linked) on the starless image and the background
  *      model; the star image gets the starless STF.
  * Optional L line, run once the RGB image is finished, on a copy of the
- * selected L master (no background neutralization, no color calibration, no
- * plate solving: those are color steps):
- *  L1. GraXpert, same settings as the RGB line;
+ * selected L master (no background neutralization, no color calibration: those
+ * are color steps):
+ *  L1. ImageSolver, SpectrophotometricFluxCalibration (L filter) and
+ *      MultiscaleGradientCorrection, same settings as the RGB line;
  *  L2. BlurXTerminator (sharpening), same settings as the RGB line;
  *  L3. StarXTerminator, starless only: the stars of the final image come from
  *      the RGB star image;
@@ -67,23 +74,23 @@
  * Each tool is instantiated and executed on its own (no ProcessContainer), with
  * per-step timing and abort between steps.
  *
- * Requirements: PixInsight 1.9.5 or later (V8, ImageSolver 6.5), the GraXpert process
- * (DeepSkyForge) with the GraXpert application, the RC Astro BlurXTerminator,
- * StarXTerminator and NoiseXTerminator processes, and an internet connection or
- * local catalogs for ImageSolver and SPCC.
+ * Requirements: PixInsight 1.9.6 or later, up to date, a version of the
+ * MultiscaleGradientCorrection process with automatic scale factors and edge
+ * correction, a MARS database configured in that process, a local Gaia
+ * spectrophotometric database (DR4/SP or DR3/SP), and the RC Astro
+ * BlurXTerminator, StarXTerminator and NoiseXTerminator processes.
  */
 
-// ImageSolver as a library (no dialog): <...> paths resolve from the standard
-// include directory, so ../src/scripts/ImageSolver reaches the script wherever
-// this file is installed. ImageSolver.js requires PixInsight 1.9.5 or later and
-// defines the TITLE and VERSION macros, hence SCRIPT_TITLE / SCRIPT_VERSION here.
-#define USE_SOLVER_LIBRARY true
+// Plate solving engine of PixInsight (no dialog). This library is signed on its
+// own, so its updates do not invalidate the signature of this script. It expects
+// the SETTINGS_MODULE and TITLE macros.
 #define SETTINGS_MODULE "BroadbandStarless"
-#include <../src/scripts/ImageSolver/ImageSolver.js>
+#define TITLE "BroadbandStarless"
+#include <pjsr/astrometry/ImageSolverEngine.js>
 #include <pjsr/UndoFlag.jsh>
 
 var SCRIPT_TITLE = "BroadbandStarless";
-var SCRIPT_VERSION = "1.4.1";
+var SCRIPT_VERSION = "1.5.0";
 var LANG_KEY = "BroadbandStarless/language";
 var SETTINGS_KEY = "BroadbandStarless/settings";
 var LANG = "en";
@@ -158,12 +165,15 @@ var DEFAULTS = {
    outStars: "StarsLinear",
    outStarlessL: "StarlessL",
    advanced: false,
-   // GraXpert
-   gxEnabled: true,
-   gxSmoothing: 0.0,
-   gxCorrection: "Subtraction",
-   gxShowBackground: false,
-   gxDisableGPU: false,
+   // SpectrophotometricFluxCalibration + MultiscaleGradientCorrection
+   mgcEnabled: true,
+   mgcScale: 1024,            // Gradient scale, one of MGC_SCALES
+   mgcSeparation: 3,
+   mgcSmoothness: 1.0,
+   mgcEdgeCorrection: true,
+   mgcEdgeAggressiveness: 2,
+   mgcShowModel: false,
+   spfcFilterL: "",           // filter of the L master for the flux calibration ("" = process default)
    // background preview + BackgroundNeutralization
    bgEnabled: true,
    bgSource: "auto",          // "auto" | "preview"
@@ -210,7 +220,7 @@ var DEFAULTS = {
    // NoiseXTerminator
    nxtEnabled: false,
    // L line: one checkbox per step (settings shared with the RGB line)
-   gxLEnabled: true,
+   mgcLEnabled: true,
    bxtLEnabled: true,
    sxtLEnabled: true,
    nxtLEnabled: true,
@@ -233,6 +243,9 @@ var DEFAULTS = {
    stfShadowsClipping: -2.80,
    stfTargetBackground: 0.25
 };
+
+// Values of Gradient scale offered by the dialog, in pixels.
+var MGC_SCALES = [ 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192 ];
 
 var TP = {};
 
@@ -266,6 +279,11 @@ function loadSettings()
          for ( var key in DEFAULTS )
             if ( o[key] !== undefined && typeof o[key] == typeof DEFAULTS[key] )
                TP[key] = o[key];
+         // Settings saved by 1.4 or earlier: a gradient step switched off stays off.
+         if ( o.mgcEnabled === undefined && o.gxEnabled === false )
+            TP.mgcEnabled = false;
+         if ( o.mgcLEnabled === undefined && o.gxLEnabled === false )
+            TP.mgcLEnabled = false;
       }
    }
    catch ( e ) {}
@@ -297,6 +315,11 @@ function loadParameters()
       else
          TP[key] = Parameters.getReal( key );
    }
+   // Process icons saved by 1.4 or earlier.
+   if ( !Parameters.has( "mgcEnabled" ) && Parameters.has( "gxEnabled" ) )
+      TP.mgcEnabled = Parameters.getBoolean( "gxEnabled" );
+   if ( !Parameters.has( "mgcLEnabled" ) && Parameters.has( "gxLEnabled" ) )
+      TP.mgcLEnabled = Parameters.getBoolean( "gxLEnabled" );
 }
 
 // ============================================================================
@@ -844,22 +867,91 @@ function makeChannelCombination( p )
    return P;
 }
 
-function makeGraXpert( p )
+// Loads into a MultiscaleGradientCorrection instance the MARS database files
+// configured by the user in that process. Returns the number of files.
+function loadMARSFiles( P )
 {
-   var P = new GraXpert;
-   P.backgroundExtractionSampleFree = false;
-   P.backgroundExtraction = true;
-   P.smoothing = p.gxSmoothing;
-   P.backgroundExtractionAIModel = "";
-   P.denoising = false;
-   P.deconvolution = false;
-   P.correction = p.gxCorrection;
-   P.createBackground = p.gxShowBackground;
-   P.disableGPU = p.gxDisableGPU;
-   P.replaceImage = true;           // required: the next steps must see the corrected image
-   P.showLogs = false;
-   P.appPath = "";
-   P.batchSize = 4;
+   P.command = "set-default-database-files";
+   P.executeGlobal();
+   P.command = "";
+   return P.marsDatabaseFiles.length;
+}
+
+// Why the gradient correction cannot run on this installation, or "".
+function gradientUnavailableReason()
+{
+   if ( typeof SpectrophotometricFluxCalibration == "undefined" || typeof MultiscaleGradientCorrection == "undefined" )
+      return L( "Le retrait de gradient a besoin des process SpectrophotometricFluxCalibration et MultiscaleGradientCorrection.",
+                "The gradient correction needs the SpectrophotometricFluxCalibration and MultiscaleGradientCorrection processes." );
+   var P = new MultiscaleGradientCorrection;
+   if ( P.autoScaleFactors === undefined || P.edgeCorrection === undefined )
+      return L( "Cette version de MultiscaleGradientCorrection est trop ancienne : mets PixInsight à jour (Resources > Updates).",
+                "This version of MultiscaleGradientCorrection is too old: update PixInsight (Resources > Updates)." );
+   var files = 0;
+   try { files = loadMARSFiles( P ); } catch ( e ) {}
+   if ( files == 0 )
+      return L( "Aucune base MARS n'est configurée. Télécharge les fichiers MARS (.xmars) sur le site de PixInsight, puis " +
+                "déclare-les comme fichiers par défaut dans le process MultiscaleGradientCorrection.",
+                "No MARS database is configured. Download the MARS files (.xmars) from the PixInsight website, then " +
+                "select them as the default files in the MultiscaleGradientCorrection process." );
+   if ( typeof Gaia != "undefined" )
+   {
+      var release = Gaia.DataRelease_BestAvailable_SP !== undefined ? Gaia.DataRelease_BestAvailable_SP : Gaia.DataRelease_3_SP;
+      if ( !gaiaReleaseValid( release ) )
+         return L( "Aucune base Gaia spectrophotométrique locale (DR4/SP ou DR3/SP) n'est configurée dans le process Gaia.",
+                   "No local Gaia spectrophotometric database (DR4/SP or DR3/SP) is configured in the Gaia process." );
+   }
+   return "";
+}
+
+// Flux calibration, required by MultiscaleGradientCorrection. The RGB image
+// takes the filters and the sensor chosen for SPCC, the L takes its own filter.
+function makeSPFC( p, isL )
+{
+   var P = new SpectrophotometricFluxCalibration;
+   var C = makeSPCCBase( p );
+   var keys = [ "deviceQECurve", "deviceQECurveName" ];
+   if ( !isL )
+      keys = keys.concat( [ "narrowbandMode",
+                            "redFilterTrCurve", "redFilterName", "redFilterWavelength", "redFilterBandwidth",
+                            "greenFilterTrCurve", "greenFilterName", "greenFilterWavelength", "greenFilterBandwidth",
+                            "blueFilterTrCurve", "blueFilterName", "blueFilterWavelength", "blueFilterBandwidth" ] );
+   for ( var i = 0; i < keys.length; ++i )
+      if ( C[keys[i]] !== undefined && P[keys[i]] !== undefined )
+         P[keys[i]] = C[keys[i]];
+   if ( isL )
+   {
+      var f = filterByName( loadFilterDatabase().filters, p.spfcFilterL );
+      if ( f != null ) { P.grayFilterName = f.name; P.grayFilterTrCurve = f.data; }
+      bbLog( format( L( "Filtre L : %s ; capteur : %s", "L filter: %s; sensor: %s" ), P.grayFilterName, P.deviceQECurveName ) );
+   }
+   else
+      bbLog( format( L( "Filtres R/G/B : %s / %s / %s ; capteur : %s", "R/G/B filters: %s / %s / %s; sensor: %s" ),
+                   P.redFilterName, P.greenFilterName, P.blueFilterName, P.deviceQECurveName ) );
+   P.generateGraphs = false;
+   P.generateStarMaps = false;
+   P.generateTextFiles = false;
+   return P;
+}
+
+function makeMGC( p )
+{
+   var P = new MultiscaleGradientCorrection;
+   if ( loadMARSFiles( P ) == 0 )
+      throw new Error( L( "Aucune base MARS n'est configurée dans MultiscaleGradientCorrection.",
+                          "No MARS database is configured in MultiscaleGradientCorrection." ) );
+   P.useMARSDatabase = true;
+   P.grayMARSFilter = "L";
+   P.redMARSFilter = "R";
+   P.greenMARSFilter = "G";
+   P.blueMARSFilter = "B";
+   P.gradientScale = Math.round( p.mgcScale );
+   P.structureSeparation = Math.round( p.mgcSeparation );
+   P.modelSmoothness = p.mgcSmoothness;
+   P.autoScaleFactors = true;
+   P.edgeCorrection = p.mgcEdgeCorrection;
+   P.edgeAggressiveness = Math.round( p.mgcEdgeAggressiveness );
+   P.showGradientModel = p.mgcShowModel;
    return P;
 }
 
@@ -968,10 +1060,8 @@ function runImageSolver( window, p )
    try { console.writeln( window.astrometricSolutionSummary().trim() ); } catch ( e ) {}
 }
 
-// SPCC: settings of the chosen process icon (filters, sensor, white
-// reference, catalog...), or the process defaults; only the background
-// neutralization block is set by the script.
-function makeSPCC( p, roi )
+// Filters, sensor and other settings shared by SPCC and SPFC.
+function makeSPCCBase( p )
 {
    var P = null;
    if ( p.spccIcon.length > 0 )
@@ -983,8 +1073,6 @@ function makeSPCC( p, roi )
    }
    else
       P = new SpectrophotometricColorCalibration;
-   P.applyCalibration = true;
-
    // Filters and sensor from the PixInsight filter database, when chosen.
    var db = loadFilterDatabase();
    var fr = filterByName( db.filters, p.spccFilterR );
@@ -995,6 +1083,16 @@ function makeSPCC( p, roi )
    if ( fg != null ) { P.greenFilterName = fg.name; P.greenFilterTrCurve = fg.data; }
    if ( fb != null ) { P.blueFilterName = fb.name;  P.blueFilterTrCurve = fb.data; }
    if ( qe != null ) { P.deviceQECurveName = qe.name; P.deviceQECurve = qe.data; }
+   return P;
+}
+
+// SPCC: settings of the chosen process icon (filters, sensor, white
+// reference, catalog...), or the process defaults; only the background
+// neutralization block is set by the script.
+function makeSPCC( p, roi )
+{
+   var P = makeSPCCBase( p );
+   P.applyCalibration = true;
    bbLog( format( L( "Filtres R/G/B : %s / %s / %s ; capteur : %s", "R/G/B filters: %s / %s / %s; sensor: %s" ),
                 P.redFilterName, P.greenFilterName, P.blueFilterName, P.deviceQECurveName ) );
 
@@ -1141,26 +1239,66 @@ function copyView( src, id )
 // Steps
 // ============================================================================
 
+// Plate solving step, shared by the RGB image and the L.
+function solveStep( name )
+{
+   return { name: name, run: function( ctx )
+   {
+      if ( ctx.target.window.hasAstrometricSolution && !ctx.p.solveForce )
+      {
+         bbLog( L( "Solution astrométrique déjà présente, ImageSolver sauté.",
+                 "Astrometric solution already present, ImageSolver skipped." ) );
+         return;
+      }
+      runImageSolver( ctx.target.window, ctx.p );
+      if ( !ctx.target.window.hasAstrometricSolution )
+         throw new Error( L( "ImageSolver n'a pas résolu l'image (métadonnées FITS manquantes ?).",
+                             "ImageSolver did not solve the image (missing FITS metadata?)." ) );
+   } };
+}
+
+// Gradient correction: flux calibration, then MultiscaleGradientCorrection.
+// Two steps, shared by the RGB image and the L.
+function gradientSteps( isL )
+{
+   var suffix = isL ? " (L)" : "";
+   return [
+      { name: "SpectrophotometricFluxCalibration" + suffix, run: function( ctx )
+      {
+         if ( !makeSPFC( ctx.p, isL ).executeOn( ctx.target ) )
+            throw new Error( "SpectrophotometricFluxCalibration" + suffix + L( " a échoué", " failed" ) );
+      } },
+      { name: "MultiscaleGradientCorrection" + suffix, run: function( ctx )
+      {
+         var before = windowIdSet();
+         var P = makeMGC( ctx.p );
+         if ( !P.executeOn( ctx.target ) )
+            throw new Error( "MultiscaleGradientCorrection" + suffix + L( " a échoué (champ hors de la base MARS ?)",
+                                                                          " failed (field not covered by the MARS database?)" ) );
+         for ( var c = 0; c < P.channelData.length; ++c )
+            bbLog( format( L( "Filtre MARS %s : facteur d'échelle %.4f", "MARS filter %s: scale factor %.4f" ),
+                         P.channelData[c][0], P.channelData[c][5] ) );
+         var extra = newWindows( before, ctx.target );
+         for ( var i = 0; i < extra.length; ++i )
+         {
+            extra[i].mainView.id = uniqueId( "Background_" + ( isL ? ctx.p.outStarlessL : ctx.p.outStarless ) );
+            bbLog( L( "Fenêtre annexe : ", "Extra window: " ) + extra[i].mainView.id );
+            ctx.backgrounds.push( extra[i].mainView );
+         }
+      } } ];
+}
+
 // Each step gets the context: { p, target (View), roi (Rect), previewId,
 // backgrounds [View], stars (View) }. Steps run in this order.
 function buildSteps( p )
 {
    var steps = [];
 
-   if ( p.gxEnabled )
-      steps.push( { name: "GraXpert", run: function( ctx )
-      {
-         var before = windowIdSet();
-         if ( !makeGraXpert( ctx.p ).executeOn( ctx.target ) )
-            throw new Error( "GraXpert" + L( " a échoué", " failed" ) );
-         var extra = newWindows( before, ctx.target );
-         for ( var i = 0; i < extra.length; ++i )
-         {
-            extra[i].mainView.id = uniqueId( "Background_" + ctx.p.outStarless );
-            bbLog( L( "Fenêtre annexe : ", "Extra window: " ) + extra[i].mainView.id );
-            ctx.backgrounds.push( extra[i].mainView );
-         }
-      } } );
+   if ( p.solveEnabled )
+      steps.push( solveStep( "ImageSolver" ) );
+
+   if ( p.mgcEnabled )
+      steps = steps.concat( gradientSteps( false ) );
 
    if ( p.bgEnabled )
       steps.push( { name: L( "Preview de fond", "Background preview" ), run: function( ctx )
@@ -1243,21 +1381,6 @@ function buildSteps( p )
             throw new Error( "BlurXTerminator" + L( " a échoué", " failed" ) );
       } } );
 
-   if ( p.solveEnabled )
-      steps.push( { name: "ImageSolver", run: function( ctx )
-      {
-         if ( ctx.target.window.hasAstrometricSolution && !ctx.p.solveForce )
-         {
-            bbLog( L( "Solution astrométrique déjà présente, ImageSolver sauté.",
-                    "Astrometric solution already present, ImageSolver skipped." ) );
-            return;
-         }
-         runImageSolver( ctx.target.window, ctx.p );
-         if ( !ctx.target.window.hasAstrometricSolution )
-            throw new Error( L( "ImageSolver n'a pas résolu l'image (métadonnées FITS manquantes ?).",
-                                "ImageSolver did not solve the image (missing FITS metadata?)." ) );
-      } } );
-
    if ( p.spccEnabled )
       steps.push( { name: "SpectrophotometricColorCalibration", run: function( ctx )
       {
@@ -1303,7 +1426,8 @@ function buildSteps( p )
 }
 
 // Steps of the optional L line, run on a copy of the L master. Same context
-// shape as the RGB steps; GraXpert and BlurXTerminator use the RGB settings.
+// shape as the RGB steps; the gradient correction and BlurXTerminator use the
+// RGB settings.
 // With 'searchBg', the background squares are searched at the end of the L line,
 // on the starless (and denoised) L: there the score reads the faint background
 // signal itself, without stars and noise dominating it.
@@ -1311,21 +1435,13 @@ function buildLSteps( p, searchBg )
 {
    var steps = [];
 
-   if ( p.gxLEnabled )
-      steps.push( { name: "GraXpert (L)", run: function( ctx )
-      {
-         var before = windowIdSet();
-         if ( !makeGraXpert( ctx.p ).executeOn( ctx.target ) )
-            throw new Error( "GraXpert (L)" + L( " a échoué", " failed" ) );
-         var extra = newWindows( before, ctx.target );
-         for ( var i = 0; i < extra.length; ++i )
-         {
-            extra[i].mainView.id = uniqueId( "Background_" + ctx.p.outStarlessL );
-            bbLog( L( "Fenêtre annexe : ", "Extra window: " ) + extra[i].mainView.id );
-            ctx.backgrounds.push( extra[i].mainView );
-         }
-      } } );
-
+   // The plate solution of the L serves the gradient correction only.
+   if ( p.mgcLEnabled )
+   {
+      if ( p.solveEnabled )
+         steps.push( solveStep( "ImageSolver (L)" ) );
+      steps = steps.concat( gradientSteps( true ) );
+   }
 
    if ( p.bxtLEnabled )
       steps.push( { name: "BlurXTerminator (L)", run: function( ctx )
@@ -1451,9 +1567,18 @@ function validate( p )
    if ( !p.bgEnabled && p.spccEnabled && p.spccUseROI )
       bbLog( L( "Note : sans preview de fond, SPCC neutralise sur l'image entière.",
               "Note: without a background preview, SPCC neutralizes on the whole image." ) );
-   if ( p.spccEnabled && !p.solveEnabled && !views[0].window.hasAstrometricSolution )
-      throw new Error( L( "SPCC est activé sans ImageSolver et l'image R n'a pas de solution astrométrique.",
-                          "SPCC is enabled without ImageSolver and the R image has no astrometric solution." ) );
+   if ( ( p.spccEnabled || p.mgcEnabled ) && !p.solveEnabled && !views[0].window.hasAstrometricSolution )
+      throw new Error( L( "Le retrait de gradient et SPCC ont besoin d'une solution astrométrique : ImageSolver est désactivé et l'image R n'en a pas.",
+                          "The gradient correction and SPCC need an astrometric solution: ImageSolver is disabled and the R image has none." ) );
+   if ( useL && p.mgcLEnabled && !p.solveEnabled && !findView( p.lId ).window.hasAstrometricSolution )
+      throw new Error( L( "Le retrait de gradient de la L a besoin d'une solution astrométrique : ImageSolver est désactivé et l'image L n'en a pas.",
+                          "The gradient correction of the L needs an astrometric solution: ImageSolver is disabled and the L image has none." ) );
+   if ( p.mgcEnabled || ( useL && p.mgcLEnabled ) )
+   {
+      var reason = gradientUnavailableReason();
+      if ( reason.length > 0 )
+         throw new Error( reason );
+   }
 }
 
 function runPipeline( p )
@@ -1602,12 +1727,12 @@ function tips()
 {
    return {
       viewL: L( "<p>Optionnel. Master linéaire monochrome de luminance, avec étoiles, recadré comme R, G et B. " +
-                "Il suit sa propre ligne, sur une copie : GraXpert, BlurXTerminator, StarXTerminator (sans étoiles, " +
+                "Il suit sa propre ligne, sur une copie : retrait de gradient, BlurXTerminator, StarXTerminator (sans étoiles, " +
                 "les étoiles viennent du RGB) et NoiseXTerminator, avec les réglages de ces outils. Ni " +
                 "neutralisation du fond, ni calibration des couleurs. Choisis « No View Selected » pour ne pas " +
                 "traiter de L.</p>",
                 "<p>Optional. Linear monochrome luminance master, with stars, cropped like R, G and B. It follows " +
-                "its own line, on a copy: GraXpert, BlurXTerminator, StarXTerminator (starless only, the stars " +
+                "its own line, on a copy: gradient correction, BlurXTerminator, StarXTerminator (starless only, the stars " +
                 "come from the RGB) and NoiseXTerminator, with the settings of those tools. No background " +
                 "neutralization, no color calibration. Pick \"No View Selected\" to process no L.</p>" ),
       outStarlessL: L( "<p>Identifiant de l'image L sans étoiles, linéaire. Un suffixe _1, _2... est ajouté si le " +
@@ -1632,17 +1757,30 @@ function tips()
                    "<p>Identifier of the linear star image produced by StarXTerminator.</p>" ),
       advanced: L( "<p>Affiche les réglages principaux de chaque outil, nommés comme dans les outils.</p>",
                    "<p>Shows the main settings of each tool, named as in the tools.</p>" ),
-      gxSmoothing: L( "<p>Flou gaussien ajouté au modèle de fond. La documentation du process GraXpert " +
-                      "recommande 0.0 dans la plupart des cas.</p>",
-                      "<p>Gaussian blur added to the background model. The GraXpert process documentation " +
-                      "recommends 0.0 in most cases.</p>" ),
-      gxCorrection: L( "<p>Subtraction dans la plupart des cas, Division seulement pour des gradients très forts " +
-                       "(vignetage).</p>",
-                       "<p>Subtraction in most cases, Division only for very strong gradients (vignetting).</p>" ),
-      gxShowBackground: L( "<p>Affiche le modèle de fond calculé (fenêtre Background_&lt;nom&gt;).</p>",
-                           "<p>Shows the computed background model (Background_&lt;name&gt; window).</p>" ),
-      gxDisableGPU: L( "<p>Désactive l'accélération matérielle de GraXpert (problèmes de pilote).</p>",
-                       "<p>Turns GraXpert hardware acceleration off (driver issues).</p>" ),
+      mgc: L( "<p>Retrait de gradient : SpectrophotometricFluxCalibration, puis MultiscaleGradientCorrection avec la base " +
+              "MARS comme référence du ciel. Demande une solution astrométrique, les fichiers MARS déclarés dans " +
+              "MultiscaleGradientCorrection et une base Gaia spectrophotométrique locale.</p>",
+              "<p>Gradient correction: SpectrophotometricFluxCalibration, then MultiscaleGradientCorrection with the MARS " +
+              "database as the sky reference. Needs an astrometric solution, the MARS files selected in " +
+              "MultiscaleGradientCorrection and a local Gaia spectrophotometric database.</p>" ),
+      mgcScale: L( "<p>Gradient scale du process, en pixels : taille des gradients corrigés. Plus petit : le modèle suit des " +
+                   "variations plus fines, au risque de toucher aux nébulosités étendues. Plus grand : seuls les " +
+                   "gradients les plus larges sont corrigés.</p>",
+                   "<p>Gradient scale of the process, in pixels: size of the corrected gradients. Smaller: the model follows " +
+                   "finer variations and may affect extended nebulosity. Larger: only the widest gradients are corrected.</p>" ),
+      mgcSeparation: L( "<p>Structure separation du process.</p>", "<p>Structure separation of the process.</p>" ),
+      mgcSmoothness: L( "<p>Model smoothness du process : lissage du modèle de gradient.</p>",
+                        "<p>Model smoothness of the process: smoothing of the gradient model.</p>" ),
+      mgcEdge: L( "<p>Edge correction du process : correction des bords de l'image.</p>",
+                  "<p>Edge correction of the process: correction of the image borders.</p>" ),
+      mgcShowModel: L( "<p>Affiche le modèle de gradient calculé (fenêtre Background_&lt;nom&gt;).</p>",
+                       "<p>Shows the computed gradient model (Background_&lt;name&gt; window).</p>" ),
+      spfcFilterL: L( "<p>Filtre utilisé pour la L, lu dans la base de filtres de PixInsight. Il sert à la calibration du " +
+                      "flux avant le retrait de gradient. « (icône ou défaut) » garde le filtre par défaut du process. Les " +
+                      "filtres R, G, B et le capteur sont ceux du groupe SPCC.</p>",
+                      "<p>Filter of the L master, read from the PixInsight filter database. It is used by the flux " +
+                      "calibration before the gradient correction. \"(icon or default)\" keeps the default filter of the process. " +
+                      "The R, G, B filters and the sensor are those of the SPCC group.</p>" ),
       bg: L( "<p>Crée une preview sur une zone de fond de ciel propre de l'image RGB, puis l'utilise comme " +
              "référence de BackgroundNeutralization et comme région de neutralisation de SPCC. À faire après " +
              "le retrait de gradient, sinon la recherche s'arrête sur la zone la moins dégradée plutôt que " +
@@ -1720,14 +1858,14 @@ function tips()
                      "of pixels kept per channel: close to 100 %, the limit only cuts the stars. Unchecked: the " +
                      "typed Upper limit is used.</p>" ),
       spccFilters: L( "<p>Filtres et courbe de rendement quantique du capteur, lus dans la base de filtres de PixInsight " +
-                      "(celle de FilterManager et de SPCC). « (icône ou défaut) » laisse la valeur de l'icône de " +
+                      "(celle de FilterManager et de SPCC). Ils servent à SPCC et à la calibration du flux avant le retrait de gradient. « (icône ou défaut) » laisse la valeur de l'icône de " +
                       "process ou le défaut de SPCC.</p>",
                       "<p>Filters and sensor quantum efficiency curve, read from the PixInsight filter database (the " +
-                      "one FilterManager and SPCC use). \"(icon or default)\" keeps the value of the process icon " +
+                      "one FilterManager and SPCC use). Used by SPCC and by the flux calibration before the gradient correction. \"(icon or default)\" keeps the value of the process icon " +
                       "or the SPCC default.</p>" ),
-      bxt1: L( "<p>Passe BlurXTerminator en Correct Only avant la résolution astrométrique et SPCC, pour corriger " +
+      bxt1: L( "<p>Passe BlurXTerminator en Correct Only avant SPCC, pour corriger " +
                "les étoiles sans les affiner.</p>",
-               "<p>BlurXTerminator pass in Correct Only mode before plate solving and SPCC, to correct the stars " +
+               "<p>BlurXTerminator pass in Correct Only mode before SPCC, to correct the stars " +
                "without sharpening them.</p>" ),
       solve: L( "<p>Résolution astrométrique par le script ImageSolver de PixInsight, à partir des métadonnées de " +
                 "l'image (focale, taille de pixel, coordonnées). Sautée si l'image RGB a déjà une solution, " +
@@ -2034,11 +2172,11 @@ constructor()
    var rgbCol = new VerticalSizer;
    rgbCol.spacing = 4;
    rgbCol.add( columnTitle( "RGB" ) );
-   rgbCol.add( makeCheck( pg, "gxEnabled", L( "GraXpert : retrait de gradient AI", "GraXpert: AI background extraction" ) ) );
+   rgbCol.add( makeCheck( pg, "solveEnabled", "ImageSolver", T.solve ) );
+   rgbCol.add( makeCheck( pg, "mgcEnabled", L( "Retrait de gradient (SPFC + MGC)", "Gradient correction (SPFC + MGC)" ), T.mgc ) );
    rgbCol.add( makeCheck( pg, "bgEnabled",
       L( "Preview de fond + BackgroundNeutralization", "Background preview + BackgroundNeutralization" ), T.bg ) );
    rgbCol.add( makeCheck( pg, "bxt1Enabled", "BlurXTerminator (Correct Only)", T.bxt1 ) );
-   rgbCol.add( makeCheck( pg, "solveEnabled", "ImageSolver", T.solve ) );
    rgbCol.add( makeCheck( pg, "spccEnabled", "SpectrophotometricColorCalibration", T.spcc ) );
    rgbCol.add( makeCheck( pg, "bxtEnabled", "BlurXTerminator" ) );
    rgbCol.add( makeCheck( pg, "sxtEnabled", L( "StarXTerminator : sans étoiles + étoiles", "StarXTerminator: starless + stars" ) ) );
@@ -2047,7 +2185,7 @@ constructor()
    var lCol = new VerticalSizer;
    lCol.spacing = 4;
    lCol.add( columnTitle( "L", T.lColumn ) );
-   lCol.add( makeCheck( pg, "gxLEnabled", L( "GraXpert : retrait de gradient AI", "GraXpert: AI background extraction" ), T.lColumn ) );
+   lCol.add( makeCheck( pg, "mgcLEnabled", L( "Retrait de gradient (SPFC + MGC)", "Gradient correction (SPFC + MGC)" ), T.mgc ) );
    lCol.add( makeCheck( pg, "bxtLEnabled", "BlurXTerminator", T.lColumn ) );
    lCol.add( makeCheck( pg, "sxtLEnabled", L( "StarXTerminator : sans étoiles", "StarXTerminator: starless only" ), T.lColumn ) );
    lCol.add( makeCheck( pg, "nxtLEnabled", "NoiseXTerminator", T.nxtL ) );
@@ -2094,20 +2232,25 @@ constructor()
    this.bgGroup.sizer.add( makeCheck( this.bgGroup, "bgFromL",
       L( "Chercher les carrés sur la L (ligne L en premier)", "Search the squares on the L (L line first)" ), T.bgFromL ) );
 
-   // --- Advanced: GraXpert ----------------------------------------------------
-   this.gxGroup = makeGroup( "GraXpert" );
-   this.gxGroup.sizer.add( makeNumeric( this.gxGroup, "gxSmoothing", "Smoothing:", 0, 1, 2, T.gxSmoothing ) );
-   this.gxCorrection = new ComboBox( this.gxGroup );
-   this.gxCorrection.addItem( "Subtraction" );
-   this.gxCorrection.addItem( "Division" );
-   this.gxCorrection.toolTip = T.gxCorrection;
-   this.gxCorrection.onItemSelected = function( index )
-   {
-      TP.gxCorrection = ( index == 1 ) ? "Division" : "Subtraction";
-   };
-   this.gxGroup.sizer.add( labelledRow( this.gxGroup, "Correction:", this.gxCorrection ) );
-   this.gxGroup.sizer.add( makeCheck( this.gxGroup, "gxShowBackground", "Show background", T.gxShowBackground ) );
-   this.gxGroup.sizer.add( makeCheck( this.gxGroup, "gxDisableGPU", "Disable GPU acceleration", T.gxDisableGPU ) );
+   // --- Advanced: ImageSolver -------------------------------------------------
+   this.solveGroup = makeGroup( "ImageSolver" );
+   this.solveGroup.sizer.add( makeCheck( this.solveGroup, "solveForce",
+      L( "Résoudre même si déjà résolue", "Solve even when already solved" ), T.solveForce ) );
+   this.solveGroup.sizer.add( makeCheck( this.solveGroup, "solveDistortion", "Distortion correction", T.solveDistortion ) );
+
+   // --- Advanced: gradient correction -----------------------------------------
+   this.mgcGroup = makeGroup( "MultiscaleGradientCorrection" );
+   this.mgcScale = new ComboBox( this.mgcGroup );
+   for ( var g = 0; g < MGC_SCALES.length; ++g )
+      this.mgcScale.addItem( String( MGC_SCALES[g] ) );
+   this.mgcScale.toolTip = T.mgcScale;
+   this.mgcScale.onItemSelected = function( index ) { TP.mgcScale = MGC_SCALES[index]; };
+   this.mgcGroup.sizer.add( labelledRow( this.mgcGroup, "Gradient scale:", this.mgcScale, T.mgcScale ) );
+   this.mgcGroup.sizer.add( makeNumeric( this.mgcGroup, "mgcSeparation", "Structure separation:", 1, 5, 0, T.mgcSeparation ) );
+   this.mgcGroup.sizer.add( makeNumeric( this.mgcGroup, "mgcSmoothness", "Model smoothness:", 0, 10, 2, T.mgcSmoothness ) );
+   this.mgcGroup.sizer.add( makeCheck( this.mgcGroup, "mgcEdgeCorrection", "Edge correction", T.mgcEdge ) );
+   this.mgcGroup.sizer.add( makeNumeric( this.mgcGroup, "mgcEdgeAggressiveness", "Edge aggressiveness:", 1, 3, 0, T.mgcEdge ) );
+   this.mgcGroup.sizer.add( makeCheck( this.mgcGroup, "mgcShowModel", "Show gradient model", T.mgcShowModel ) );
 
    // --- Advanced: background search + BackgroundNeutralization ----------------
    this.bgAdvGroup = makeGroup( L( "Preview de fond + BackgroundNeutralization", "Background preview + BackgroundNeutralization" ) );
@@ -2143,12 +2286,6 @@ constructor()
    this.bgAdvGroup.sizer.add( makeCheck( this.bgAdvGroup, "bnAutoTarget",
       L( "Target background automatique (médiane de la preview)", "Automatic Target background (preview median)" ), T.bnAutoTarget ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bnTarget", "Target background:", 0, 1, 7, T.bnTarget ) );
-
-   // --- Advanced: ImageSolver -------------------------------------------------
-   this.solveGroup = makeGroup( "ImageSolver" );
-   this.solveGroup.sizer.add( makeCheck( this.solveGroup, "solveForce",
-      L( "Résoudre même si déjà résolue", "Solve even when already solved" ), T.solveForce ) );
-   this.solveGroup.sizer.add( makeCheck( this.solveGroup, "solveDistortion", "Distortion correction", T.solveDistortion ) );
 
    // --- Advanced: SPCC --------------------------------------------------------
    this.spccGroup = makeGroup( "SpectrophotometricColorCalibration" );
@@ -2198,9 +2335,13 @@ constructor()
    this.spccFilterG = makeFilterCombo( "spccFilterG", gNames );
    this.spccFilterB = makeFilterCombo( "spccFilterB", bNames );
    this.spccQE = makeFilterCombo( "spccQE", qeNames );
+   var lNames = filterNames( "L" );
+   this.spfcFilterL = makeFilterCombo( "spfcFilterL", lNames );
+   this.spfcFilterL.toolTip = T.spfcFilterL;
    this.spccGroup.sizer.add( labelledRow( this.spccGroup, "Red filter:", this.spccFilterR, T.spccFilters ) );
    this.spccGroup.sizer.add( labelledRow( this.spccGroup, "Green filter:", this.spccFilterG, T.spccFilters ) );
    this.spccGroup.sizer.add( labelledRow( this.spccGroup, "Blue filter:", this.spccFilterB, T.spccFilters ) );
+   this.spccGroup.sizer.add( labelledRow( this.spccGroup, L( "Filtre L (flux) :", "L filter (flux):" ), this.spfcFilterL, T.spfcFilterL ) );
    this.spccGroup.sizer.add( labelledRow( this.spccGroup, "QE curve:", this.spccQE, T.spccFilters ) );
    this.spccDbLabel = new Label( this.spccGroup );
    this.spccDbLabel.wordWrapping = true;
@@ -2343,9 +2484,9 @@ constructor()
    vs.add( this.imagesGroup );
    vs.add( this.pipeGroup );
    vs.add( this.bgGroup );
-   vs.add( this.gxGroup );
-   vs.add( this.bgAdvGroup );
    vs.add( this.solveGroup );
+   vs.add( this.mgcGroup );
+   vs.add( this.bgAdvGroup );
    vs.add( this.spccGroup );
    vs.add( this.bxtGroup );
    vs.add( this.sxtGroup );
@@ -2414,7 +2555,13 @@ updateControls()
    this.bgName.text = TP.bgName;
    this.bgAuto.checked = TP.bgSource != "preview";
    this.bgFromPreview.checked = TP.bgSource == "preview";
-   this.gxCorrection.currentItem = ( TP.gxCorrection == "Division" ) ? 1 : 0;
+   var gi = MGC_SCALES.indexOf( Math.round( TP.mgcScale ) );
+   if ( gi < 0 )
+   {
+      gi = MGC_SCALES.indexOf( DEFAULTS.mgcScale );
+      TP.mgcScale = DEFAULTS.mgcScale;
+   }
+   this.mgcScale.currentItem = gi;
    var mi = this.bnModeIds.indexOf( TP.bnMode );
    if ( mi < 0 )
    {
@@ -2430,7 +2577,8 @@ updateControls()
    }
    this.spccIconCombo.currentItem = si;
    var combos = [ [ this.spccFilterR, "spccFilterR" ], [ this.spccFilterG, "spccFilterG" ],
-                  [ this.spccFilterB, "spccFilterB" ], [ this.spccQE, "spccQE" ] ];
+                  [ this.spccFilterB, "spccFilterB" ], [ this.spccQE, "spccQE" ],
+                  [ this.spfcFilterL, "spfcFilterL" ] ];
    for ( var c = 0; c < combos.length; ++c )
    {
       var idx = combos[c][0].names.indexOf( TP[combos[c][1]] );
@@ -2454,7 +2602,7 @@ refresh()
    this.bgGroup.enabled = TP.bgEnabled;
    this.bgPreviewList.enabled = TP.bgSource == "preview";
 
-   this.gxGroup.visible = adv;
+   this.mgcGroup.visible = adv;
    this.bgAdvGroup.visible = adv;
    this.solveGroup.visible = adv;
    this.spccGroup.visible = adv;
@@ -2464,7 +2612,9 @@ refresh()
    this.stfGroup.visible = adv;
 
    var useL = TP.lId.length > 0;
-   this.gxGroup.enabled = TP.gxEnabled || ( useL && TP.gxLEnabled );
+   var useMGC = TP.mgcEnabled || ( useL && TP.mgcLEnabled );
+   this.mgcGroup.enabled = useMGC;
+   n.mgcEdgeAggressiveness.enabled = TP.mgcEdgeCorrection;
    this.bgAdvGroup.enabled = TP.bgEnabled;
    n.bgSize.enabled = TP.bgSource != "preview";
    n.bgMargin.enabled = TP.bgSource != "preview";
@@ -2476,12 +2626,13 @@ refresh()
    this.checks.bnAutoTarget.enabled = TP.bnMode == "TargetBackground";
    n.bnTarget.enabled = TP.bnMode == "TargetBackground" && !TP.bnAutoTarget;
    this.solveGroup.enabled = TP.solveEnabled;
-   this.spccGroup.enabled = TP.spccEnabled;
+   this.spccGroup.enabled = TP.spccEnabled || useMGC;  // SPFC uses the same filters and sensor
    this.checks.spccUseROI.enabled = TP.spccNeutralize && TP.bgEnabled;
    this.bxtGroup.enabled = TP.bxtEnabled || ( useL && TP.bxtLEnabled );
    this.sxtGroup.enabled = TP.sxtEnabled || ( useL && TP.sxtLEnabled );
    this.nxtGroup.enabled = TP.nxtEnabled || ( useL && TP.nxtLEnabled );
-   this.checks.gxLEnabled.enabled = useL;
+   this.checks.mgcLEnabled.enabled = useL;
+   this.spfcFilterL.enabled = useL && TP.mgcLEnabled;
    this.checks.bxtLEnabled.enabled = useL;
    this.checks.sxtLEnabled.enabled = useL;
    this.checks.nxtLEnabled.enabled = useL;

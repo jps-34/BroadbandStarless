@@ -5,14 +5,15 @@ Build the PixInsight update repository served from docs/ (GitHub Pages).
   python3 tools/build_repo.py --user <github_user>
 
 Creates, for the current script version:
-  docs/BroadbandStarless-<version>-PI195.zip   V8 script, PixInsight 1.9.5 and later
+  docs/BroadbandStarless-<version>-PI196.zip   V8 script, PixInsight 1.9.6 and later
   docs/updates.xri                              repository index
 
 The archive follows the layout required by PixInsight:
-  src/scripts/BroadbandStarless/BroadbandStarless.js
+  src/scripts/BroadbandStarless/BroadbandStarless.js  (+ .xsgn if present next to the .js)
   src/scripts/BroadbandStarless/LICENSE
 
-The script is not signed: never sign it.
+Order for a signed release: sign the script with CodeSign, run this tool, sign
+docs/updates.xri with CodeSign as the very last step, then commit.
 """
 import argparse, datetime, hashlib, os, re, sys, zipfile
 from xml.sax.saxutils import escape
@@ -23,17 +24,18 @@ NAME = "BroadbandStarless"
 PACKAGES = [
     {
         "script": "scripts/BroadbandStarless.js",
-        "suffix": "PI195",
-        "version": "1.9.5:1.9.99",
-        "title": "BroadbandStarless {v} (PixInsight 1.9.5 and later)",
+        "suffix": "PI196",
+        "version": "1.9.6:1.9.99",
+        "title": "BroadbandStarless {v} (PixInsight 1.9.6 and later)",
         "desc": "Builds a linear starless RGB image and a linear star image from three R, G and B masters: "
-                "ChannelCombination, GraXpert AI background extraction, automatic sky background preview, "
-                "BackgroundNeutralization, BlurXTerminator (correct only), ImageSolver, "
+                "ChannelCombination, ImageSolver, SpectrophotometricFluxCalibration, MultiscaleGradientCorrection "
+                "(MARS database), automatic sky background preview, "
+                "BackgroundNeutralization, BlurXTerminator (correct only), "
                 "SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional "
                 "NoiseXTerminator, then an optional auto STF. An optional L master gets its own linear line "
-                "(GraXpert, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. "
+                "(gradient correction, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. "
                 "Main settings of each tool in advanced mode, "
-                "source images left untouched. English or French interface. Requires the GraXpert process "
+                "source images left untouched. English or French interface. Requires a MARS database "
                 "and the RC Astro tools. Installs under Script > JPS > BroadbandStarless.",
     },
 ]
@@ -54,6 +56,9 @@ def build_zip(pkg, version, outdir):
     zpath = os.path.join(outdir, zname)
     entries = [(src, "src/scripts/%s/%s.js" % (NAME, base)),
                (os.path.join(ROOT, "LICENSE"), "src/scripts/%s/LICENSE" % NAME)]
+    sig = os.path.splitext(src)[0] + ".xsgn"
+    if os.path.exists(sig):
+        entries.append((sig, "src/scripts/%s/%s.xsgn" % (NAME, base)))
     # fixed timestamps: the same sources always give the same archive (and SHA-1)
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f, arc in entries:
@@ -62,7 +67,7 @@ def build_zip(pkg, version, outdir):
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, open(f, "rb").read())
     sha1 = hashlib.sha1(open(zpath, "rb").read()).hexdigest()
-    return zname, sha1
+    return zname, sha1, os.path.exists(sig)
 
 
 def main():
@@ -79,14 +84,14 @@ def main():
         if f.startswith(NAME + "-") and f.endswith(".zip"):
             os.remove(os.path.join(outdir, f))
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<xri version="1.0">', '   <description>',
-             '      <p>BroadbandStarless: linear RGB pipeline (ChannelCombination, GraXpert, background preview, '
-             'BackgroundNeutralization, BlurXTerminator, ImageSolver, SPCC, StarXTerminator) from R, G and B masters.</p>',
+             '      <p>BroadbandStarless: linear RGB pipeline (ChannelCombination, ImageSolver, SPFC, MGC, background preview, '
+             'BackgroundNeutralization, BlurXTerminator, SPCC, StarXTerminator) from R, G and B masters.</p>',
              '      <p>Add %s under Resources &gt; Updates &gt; Manage Repositories.</p>' % escape(server),
              '   </description>']
     for pkg in PACKAGES:
         v = script_version(os.path.join(ROOT, pkg["script"]))
-        zname, sha1 = build_zip(pkg, v, outdir)
-        print("%-40s sha1 %s" % (zname, sha1))
+        zname, sha1, signed = build_zip(pkg, v, outdir)
+        print("%-40s sha1 %s  %s" % (zname, sha1, "signed" if signed else "UNSIGNED"))
         lines += ['   <platform os="all" arch="noarch" version="%s">' % pkg["version"],
                   '      <package fileName="%s" sha1="%s" type="script" releaseDate="%s" serverURL="%s">'
                   % (zname, sha1, a.date, escape(archives % (a.user, NAME, v))),

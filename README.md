@@ -12,17 +12,22 @@ Built for the author's own workflow (masters from CommonCrop, then this script, 
 star recombination). Sister script of NarrowbandStarless, which does the same job on SII, Ha and
 OIII masters. Shared as is.
 
-**Not signed.** This script and its update repository are not code-signed, and they are not covered
-by the author's Certified PixInsight Developer identity. Running it needs the *Allow execution of
-unsigned scripts* security preference of PixInsight (enabled by default).
+The script and its update repository are signed with my Certified PixInsight Developer identity,
+`jps-34`.
 
 ## What it does
 
 On a new RGB image built from the selected views:
 
 1. **ChannelCombination** of R, G and B; the astrometric solution of the masters is inherited.
-2. **GraXpert**: AI background extraction (*Replace image* always on inside the pipeline).
-3. **Sky background preview**: the script looks for the square of sky with the lowest, flattest
+2. **ImageSolver**: plate solving through the ImageSolver engine (no dialog), from the image
+   metadata (focal length, pixel size, coordinates). On by default even when the image already
+   carries a solution.
+3. **SpectrophotometricFluxCalibration** (SPFC): flux calibration required by the next step, with the
+   filters and the sensor chosen for SPCC.
+4. **MultiscaleGradientCorrection** (MGC): gradient correction with the MARS database as the sky
+   reference, automatic scale factors and edge correction.
+5. **Sky background preview**: the script looks for the square of sky with the lowest, flattest
    signal (median level, dispersion and mean/median gap penalized, so stars and nebulosity are
    avoided) and creates a preview on it, `Background` by default. With *Number of squares* above 1
    (4 by default), the next best separate squares (no overlap, at least one square side apart) get
@@ -33,48 +38,47 @@ On a new RGB image built from the selected views:
    squares are searched at the end of the L line, on the starless L: a faint background signal (IFN, diffuse
    nebulosity) shows better on the L than on the RGB. An existing preview of one of the masters can
    be used instead. The preview is then the reference of the next two steps.
-4. **BackgroundNeutralization**, reference = the preview. *Upper limit* is computed from the
+6. **BackgroundNeutralization**, reference = the preview. *Upper limit* is computed from the
    preview statistics (median + 3 σ per channel, σ from the MAD, the largest channel limit kept), so
    only the stars left in the square are rejected. *Working mode* defaults to *Target background*
    with the preview median as target: the image keeps its background level and nothing is pushed
    onto the zero floor, which keeps the AI tools downstream free of tile artifacts. The percentage
    of preview pixels kept per channel is written to the console.
-5. **BlurXTerminator**, *Correct Only*: star shapes corrected before plate solving and SPCC.
-6. **ImageSolver**: plate solving through the ImageSolver engine (no dialog), from the image
-   metadata (focal length, pixel size, coordinates). On by default even when the image already
-   carries a solution.
-7. **SpectrophotometricColorCalibration**: filters and sensor QE curve picked from the PixInsight
+7. **BlurXTerminator**, *Correct Only*: star shapes corrected before SPCC.
+8. **SpectrophotometricColorCalibration**: filters and sensor QE curve picked from the PixInsight
    filter database (the one FilterManager and SPCC use), or taken from a SPCC process icon of the
    workspace; *Background neutralization* on the preview rectangle (*Region of interest*).
-8. **BlurXTerminator**: deconvolution.
-9. **StarXTerminator**: starless image and star image.
-10. **NoiseXTerminator** (optional, off by default): noise reduction on the starless image. NoiseXTerminator runs on the image surrounded by a 32-pixel mirror margin, removed afterwards: without it,
+9. **BlurXTerminator**: deconvolution.
+10. **StarXTerminator**: starless image and star image.
+11. **NoiseXTerminator** (optional, off by default): noise reduction on the starless image. NoiseXTerminator runs on the image surrounded by a 32-pixel mirror margin, removed afterwards: without it,
     NoiseXTerminator leaves colour noise on the outermost rows and columns.
-11. **Auto STF** (optional, on by default): linked automatic screen stretch on the starless image
+12. **Auto STF** (optional, on by default): linked automatic screen stretch on the starless image
     and the background model; the star image gets the same STF as the starless image (an auto STF of
     its own makes no sense on an image whose median is zero). Display only: pixels are not changed.
 
 **Optional L line.** When an L master is selected, a copy of it follows its own line once the RGB
-image is finished (first, when the background squares are searched on the L): **GraXpert** and **BlurXTerminator** (same settings as the RGB line),
+image is finished (first, when the background squares are searched on the L): **ImageSolver**, **SPFC** and **MGC** (gradient correction), **BlurXTerminator** (same settings as the RGB line),
 **StarXTerminator** (starless only: the stars come from the RGB star image), **NoiseXTerminator** and
 the auto STF. In the *Pipeline* group the steps are shown in two columns, **RGB** and **L**: each L step has its own
 checkbox (all on by default), independent from the RGB one, while the tool settings are shared. No background neutralization, no *Correct Only*
-pass, no plate solving and no colour calibration: those are colour steps. NoiseXTerminator uses the
+pass and no colour calibration: those are colour steps. NoiseXTerminator uses the
 settings of its group; colour separation does not apply to a monochrome image, so the intensity
 values are used when it is on. The result, `StarlessL` by default, is ready for LRGB combination.
 
 Each tool is run on its own (no ProcessContainer), with the time of each step in the console and
 *Pause/Abort* honoured between steps. Results are named `StarlessRGB` and `StarsLinear` by default
-(editable). The GraXpert background model, when shown, is named `Background_<result>`.
+(editable). The gradient model, when shown, is named `Background_<result>`.
 
 ## Requirements
 
 | Item | Version |
 |---|---|
-| PixInsight | 1.9.5 and later (V8 JavaScript engine, ImageSolver 6.5) |
-| GraXpert process (DeepSkyForge) and GraXpert application | process requires GraXpert 4.0.0 or later |
+| PixInsight | 1.9.6 and later, up to date |
+| MultiscaleGradientCorrection process | a version with automatic scale factors and edge correction (keep PixInsight up to date) |
+| MARS database (`.xmars` files) | downloaded from the PixInsight website and set as the default files of the MultiscaleGradientCorrection process |
 | BlurXTerminator, StarXTerminator, NoiseXTerminator | RC Astro, licensed separately |
-| Gaia DR4 and DR4/SP, or DR3 and DR3/SP catalogs (local XPSD files), or an internet connection | for ImageSolver and SPCC; with the automatic catalog and only a local DR4/SP or DR3/SP database, ImageSolver uses it before going online |
+| Gaia DR4/SP or DR3/SP catalog (local XPSD files) | required by the gradient correction and SPCC |
+| Gaia DR4 or DR3 catalog (local XPSD files), or an internet connection | for ImageSolver; with the automatic catalog and only a local DR4/SP or DR3/SP database, ImageSolver uses it before going online |
 
 Only the enabled tools need to be installed.
 
@@ -87,13 +91,33 @@ Only the enabled tools need to be installed.
 2. *Resources > Updates > Check for Updates*, then restart PixInsight.
 3. The script appears under *Script > JPS > BroadbandStarless* (*Script > Utilities* up to 1.0.1).
 
-The repository is not signed: PixInsight only accepts it with the *Allow unsigned update
-repositories* security preference enabled.
+The repository and the script are signed with the identity `jps-34`. If PixInsight reports an **unknown
+code signing identity**, install the PixInsight update first (*Check for Updates*, restart), then check
+for updates again.
 
 ### Manual
 
 Download `scripts/BroadbandStarless.js`, then either run it with *Script > Execute Script File*, or
-add its folder with *Script > Feature Scripts > Add* so it shows up in *Script > JPS*.
+add its folder with *Script > Feature Scripts > Add* so it shows up in *Script > JPS*. Keep
+`BroadbandStarless.xsgn` next to it, so that its signature is checked.
+
+### MARS database (needed once)
+
+The gradient correction compares your image with MARS, the reference sky survey of PixInsight. Without it
+the script stops before running and tells you what is missing.
+
+1. With your PixInsight account, download the MARS files (`.xmars`, about 2 GB in total) from the
+   [PixInsight Software Distribution](https://pixinsight.com/dist/): the current data release, plus the
+   additional `MARS-u` file if it is offered. More about the project: [MARS](https://pixinsight.com/mars/).
+2. Keep them in a folder of your own, outside the PixInsight installation folder, which is replaced when
+   PixInsight is reinstalled.
+3. In PixInsight, open *Process > MultiscaleGradientCorrection*, click the wrench icon (preferences), add
+   the `.xmars` files and confirm.
+4. A local Gaia spectrophotometric database (DR4/SP or DR3/SP, the one SPCC uses) must be configured too, in
+   the preferences of the *Gaia* process.
+
+On a field without MARS reference data, the gradient step stops with a message: switch it off for that
+field.
 
 ## Quick start
 
@@ -105,7 +129,8 @@ add its folder with *Script > Feature Scripts > Add* so it shows up in *Script >
 3. Tick the steps to run. In *Sky background*, keep *Automatic search* unless you already placed a
    preview on a master.
 4. In advanced mode, *SpectrophotometricColorCalibration*: pick your *Red*, *Green* and *Blue
-   filters* and the *QE curve* of your camera, once; the choice is remembered.
+   filters*, the *L filter* when you use an L, and the *QE curve* of your camera, once; the choice is
+   remembered. The gradient correction uses them too.
 5. *Run*. Progress, the preview rectangle, the background statistics, the plate solving summary and
    the SPCC results are in the Process Console.
 
@@ -123,10 +148,10 @@ they can be matched one to one.
 
 | Group | Settings |
 |---|---|
-| GraXpert | Smoothing (default 0.0), Correction (Subtraction / Division), Show background, Disable GPU acceleration |
 | Background preview + BackgroundNeutralization | Preview name, Square size (px, default 100), Border margin (%, default 2), Structure weight, Number of squares (default 4); Lower limit, Automatic Upper limit (Sigmas above the median, default 3) or Upper limit, Working mode, Automatic Target background (preview median) or Target background |
 | ImageSolver | Solve even when already solved (on by default), Distortion correction |
-| SpectrophotometricColorCalibration | Process icon, Red / Green / Blue filter, QE curve, Background neutralization, Region of interest = background preview, Generate graphs |
+| MultiscaleGradientCorrection | Gradient scale (default 1024), Structure separation, Model smoothness, Edge correction (on by default), Edge aggressiveness, Show gradient model |
+| SpectrophotometricColorCalibration | Process icon, Red / Green / Blue filter, L filter (flux calibration), QE curve, Background neutralization, Region of interest = background preview, Generate graphs |
 | BlurXTerminator | Sharpen Stars, Adjust Star Halos, Automatic PSF, PSF Diameter, Sharpen Nonstellar |
 | StarXTerminator | Unscreen Stars |
 | NoiseXTerminator | Intensity/color separation, Frequency separation, then only the settings used by that mode, Frequency scale, Detail, Iterations |
@@ -136,7 +161,7 @@ Notes:
 
 * **Background search after gradient removal.** The search looks for the darkest flat square; run on
   an image that still carries a gradient, it would settle on the least degraded corner rather than on
-  the true sky. Keep GraXpert enabled, or feed an already flattened image.
+  the true sky. Keep the gradient correction enabled, or feed an already flattened image.
 * **Upper limit as a percentage does not work in automation.** After gradient subtraction the
   background level is tiny, and a few percent of it can be smaller than the noise: the limit would
   then cut into the sky pixels themselves. The sigma-based limit is independent of the level. Check
@@ -147,8 +172,10 @@ Notes:
   defaults.
 * **SPCC process icon.** Any SpectrophotometricColorCalibration icon on the workspace can serve as
   a settings source; the script only overrides the background neutralization block.
-* GraXpert *Smoothing*: the GraXpert process documentation recommends 0.0 in most cases (it only
-  blurs the background model).
+* **Gradient scale.** A smaller scale follows finer variations and may affect extended nebulosity; a
+  larger one corrects only the widest gradients.
+* **No MARS database.** The script stops before running and says what is missing. The gradient
+  correction can be switched off for already flattened masters.
 * StarXTerminator *Unscreen Stars* is meant for stretched images; RC Astro recommends not using it on
   linear data.
 
