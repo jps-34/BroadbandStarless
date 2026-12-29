@@ -4,8 +4,8 @@
 * When the background square is too large for the field, the script offers a smaller size.
 
 ## 1.5.0 (2026-12-29)
-* Gradient correction: SpectrophotometricFluxCalibration and MultiscaleGradientCorrection with the MARS database
-  replace GraXpert, on the RGB image and on the L. New requirements: a MARS database set as the default files of
+* Gradient correction: SpectrophotometricFluxCalibration and MultiscaleGradientCorrection with the MARS database,
+  on the RGB image and on the L. New requirements: a MARS database set as the default files of
   MultiscaleGradientCorrection, and a local Gaia DR4/SP or DR3/SP database.
 * ImageSolver now runs right after ChannelCombination, and also on the L line: the gradient correction needs a plate solution.
 * New *L filter* setting for the flux calibration of the L; the R, G, B filters and the sensor are those of SPCC.
@@ -25,7 +25,7 @@
 * NoiseXTerminator (RGB and L): clean image edges.
 
 ## 1.2.0 (2026-12-08)
-* The *Pipeline* group has two columns, **RGB** and **L**. Each step of the L line has its own checkbox (GraXpert,
+* The *Pipeline* group has two columns, **RGB** and **L**. Each step of the L line has its own checkbox (gradient removal,
   BlurXTerminator, StarXTerminator, NoiseXTerminator), all checked by default and active only when an L image is
   selected. The RGB and L steps can now be switched independently (for example BlurXTerminator off for the RGB and on
   for the L); the tool settings stay shared. The RGB NoiseXTerminator checkbox is labelled *NoiseXTerminator* again,
@@ -33,10 +33,10 @@
 
 ## 1.1.0 (2026-12-08)
 * Optional **L** master (new *L* row in *Images*). The L follows its own linear line on a copy, once
-  the RGB image is finished: GraXpert, BlurXTerminator (sharpening), StarXTerminator (starless only:
+  the RGB image is finished: gradient removal, BlurXTerminator (sharpening), StarXTerminator (starless only:
   the stars of the final image come from the RGB star image) and NoiseXTerminator, then the auto STF.
   No background neutralization, no BlurXTerminator *Correct Only*, no plate solving and no color
-  calibration: those are color steps. GraXpert and BlurXTerminator use the same settings as the RGB
+  calibration: those are color steps. The gradient removal and BlurXTerminator use the same settings as the RGB
   line; NoiseXTerminator uses the settings of its group (intensity values when color separation is
   on, since it does not apply to a monochrome image) and has its own *NoiseXTerminator (L)*
   checkbox, checked by default. Result: `StarlessL` (editable). The L must be monochrome and have
@@ -44,7 +44,7 @@
 * The RGB NoiseXTerminator checkbox of the *Pipeline* group is now labelled *NoiseXTerminator (RGB)*.
 
 ## 1.0.5 (2026-11-14)
-* Dialog: the scrolled area holding the settings (Images, Pipeline, Sky background, GraXpert and the
+* Dialog: the scrolled area holding the settings (Images, Pipeline, Sky background, gradient removal and the
   advanced groups) was painted with the theme's dark base colour, which made the group titles and labels
   hard to read. It now takes the dialog's own background colour. No change to the processing.
 
@@ -70,8 +70,7 @@
 * First release.
 * R, G and B view selection, preselected from the view names; two editable result names
   (`StarlessRGB`, `StarsLinear`). The source masters are never modified.
-* Pipeline run tool by tool, without ProcessContainer: ChannelCombination, GraXpert (AI background
-  extraction, Replace image forced on), automatic sky background preview, BackgroundNeutralization,
+* Pipeline run tool by tool, without ProcessContainer: ChannelCombination, gradient removal, automatic sky background preview, BackgroundNeutralization,
   BlurXTerminator (Correct Only), ImageSolver (engine API, no dialog), SpectrophotometricColorCalibration,
   BlurXTerminator, StarXTerminator (starless + star image), optional NoiseXTerminator. Timing per
   step, abort between steps.

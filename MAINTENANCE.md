@@ -41,7 +41,7 @@ From 1.5.0 on, the script and `docs/updates.xri` are signed with the CPD identit
 stays out of Git. Order for a release: sign `scripts/BroadbandStarless.js` with **CodeSign** (this creates
 the `.xsgn` file next to it), run `python3 tools/build_repo.py --user jps-34`, sign `docs/updates.xri`
 last (any later change to it or to the archive invalidates the signature), then commit.
-The script must not depend on GraXpert or on any other external application (CPD rule 5.8).
+The script must not depend on any external application (CPD rule 5.8).
 
 ## 3. dev branch, then production
 
