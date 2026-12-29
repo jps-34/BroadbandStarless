@@ -13,7 +13,7 @@
    images are left untouched. Interface in English or French.
 
 /*
- * BroadbandStarless.js  v1.5.0
+ * BroadbandStarless.js  v1.6.0
  * Copyright (c) 2026 Jacques Pouyaud.
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Free software under the GNU General Public License, version 3 or (at your
@@ -22,11 +22,12 @@
  * under the direction of Jacques Pouyaud.
  * https://github.com/jps-34/BroadbandStarless
  *
+ * v1.6.0: warns when the background square is too large for the field.
  * v1.5.0: MultiscaleGradientCorrection with the MARS database replaces GraXpert;
  *   signed with the CPD identity jps-34; PixInsight 1.9.6 or later.
  * v1.4.1: ImageSolver uses a local spectrophotometric Gaia database before going online.
- * v1.4.0: several background squares, searched on the starless L when an L is selected.
- * v1.3.0: NoiseXTerminator runs inside a mirror margin: clean image edges.
+ * v1.4.0: several background squares.
+ * v1.3.0: clean image edges after NoiseXTerminator.
  * v1.2.0: Pipeline in two columns, RGB and L, each L step with its own checkbox.
  * v1.1.0: optional L master with its own linear line (starless L image).
  * v1.0.5: the scrolled settings area takes the dialog background (it was dark).
@@ -35,42 +36,11 @@
  * v1.0.2: menu entry moved to Script > JPS (was Script > Utilities).
  * v1.0.0: first release.
  * ----------------------------------------------------------------------------
- * Pipeline, on a new RGB image built from the selected R, G and B views:
- *   1. ChannelCombination (astrometric solution inherited from the sources);
- *   2. ImageSolver (forced by default; optionally skipped when the image
- *      already carries a solution);
- *   3. SpectrophotometricFluxCalibration, required by the next step, with the
- *      filters and the sensor chosen for SPCC;
- *   4. MultiscaleGradientCorrection, with the MARS database files configured in
- *      that process, automatic scale factors and edge correction;
- *   5. background preview: a square of clean sky is searched automatically
- *      (or taken from an existing preview of one of the sources) and created
- *      as a preview of the RGB image;
- *   6. BackgroundNeutralization, with that preview as reference: Upper limit
- *      from the preview statistics (median + k sigma), Target background mode
- *      with the preview median as target by default;
- *   7. BlurXTerminator, Correct Only;
- *   8. SpectrophotometricColorCalibration, background neutralization on the
- *      preview rectangle; the filter and sensor curves come from a process
- *      icon chosen by the user, or from the process defaults;
- *   9. BlurXTerminator (sharpening);
- *  10. StarXTerminator, starless + star image;
- *  11. NoiseXTerminator (optional, off by default);
- *  12. optional auto STF (linked) on the starless image and the background
- *      model; the star image gets the starless STF.
- * Optional L line, run once the RGB image is finished, on a copy of the
- * selected L master (no background neutralization, no color calibration: those
- * are color steps):
- *  L1. ImageSolver, SpectrophotometricFluxCalibration (L filter) and
- *      MultiscaleGradientCorrection, same settings as the RGB line;
- *  L2. BlurXTerminator (sharpening), same settings as the RGB line;
- *  L3. StarXTerminator, starless only: the stars of the final image come from
- *      the RGB star image;
- *  L4. NoiseXTerminator, mono settings taken from the NoiseXTerminator group
- *      (intensity values when color separation is on);
- *  L5. optional auto STF.
- * Each L step has its own checkbox (L column of the Pipeline group, all checked
- * by default); the tool settings are shared with the RGB line.
+ * On a new RGB image built from the selected R, G and B views: ChannelCombination,
+ * ImageSolver, SpectrophotometricFluxCalibration, MultiscaleGradientCorrection,
+ * background preview, BackgroundNeutralization, BlurXTerminator (Correct Only),
+ * SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator, optional
+ * NoiseXTerminator, optional auto STF. Optional L line, on a copy of the L master.
  * Each tool is instantiated and executed on its own (no ProcessContainer), with
  * per-step timing and abort between steps.
  *
@@ -90,7 +60,7 @@
 #include <pjsr/UndoFlag.jsh>
 
 var SCRIPT_TITLE = "BroadbandStarless";
-var SCRIPT_VERSION = "1.5.0";
+var SCRIPT_VERSION = "1.6.0";
 var LANG_KEY = "BroadbandStarless/language";
 var SETTINGS_KEY = "BroadbandStarless/settings";
 var LANG = "en";
@@ -183,6 +153,7 @@ var DEFAULTS = {
    bgMargin: 2.0,
    bgWeight: 1.0,
    bgCount: 4,                // number of separate background squares (previews); the best one is the reference
+   bgCheckSize: true,         // look for a darker sky in a smaller square, and ask
    bgFromL: true,             // with an L master: search the squares on the starless L at the end of its line, L line first
    bnLow: 0.0,
    bnAutoHigh: true,          // Upper limit = max over channels of (median + bnSigmas x 1.4826 MAD) on the preview
@@ -542,11 +513,6 @@ function filterByName( list, name )
    return null;
 }
 
-// Robust per-channel statistics on a rectangle of the image (the background
-// preview), for the automatic BackgroundNeutralization Upper limit: median,
-// normalized MAD, the limit median + sigmas x MAD, and the fraction of pixels
-// at or below that limit. Returns { channels: [...], high } where high is the
-// largest per-channel limit, so no channel gets clipped.
 function previewBackgroundStats( view, rect, sigmas )
 {
    var img = view.image;
@@ -565,7 +531,6 @@ function previewBackgroundStats( view, rect, sigmas )
          var kept = 1;
          try
          {
-            // Fraction of preview pixels retained by the limit.
             var r = ( rect != null ) ? rect : new Rect( 0, 0, img.width, img.height );
             var total = r.width * r.height, above = 0;
             var row = new Float32Array( r.width );
@@ -667,10 +632,6 @@ function applySTF( view, c0, m )
 // Background search
 // ============================================================================
 
-// Statistics of a square of the image: per-channel median, normalized MAD and
-// mean. The score is low for dark, flat, star-free sky: median (darkest area
-// once gradients are removed) plus 'weight' times the dispersion (nebulosity,
-// noise) and the mean/median gap (stars, which pull the mean up).
 function squareStats( img, x0, y0, s, weight )
 {
    var n = img.isColor ? 3 : 1;
@@ -689,14 +650,7 @@ function squareStats( img, x0, y0, s, weight )
    return { x0: x0, y0: y0, score: score, medians: medians };
 }
 
-// Finds up to 'count' separate squares of 'size' pixels with the lowest scores,
-// a border margin (percent of width/height) excluded: coarse grid first, then
-// refinement around the best candidates. The first square is the best one (the
-// one a single search returns); the others are taken in score order among all
-// tested positions, each at least one square side away from those already kept
-// (no overlap, no adjacent squares). Returns { squares: [ { rect, medians, score } ],
-// tested }.
-function findBackgroundSquares( view, size, marginPct, weight, count )
+function findBackgroundSquares( view, size, marginPct, weight, count, seed )
 {
    var img = view.image;
    var W = img.width, H = img.height;
@@ -709,7 +663,6 @@ function findBackgroundSquares( view, size, marginPct, weight, count )
                           "Image too small for the background search (square size and margin)." ) );
    try
    {
-      // Coarse pass: non-overlapping squares.
       var step = s;
       var nx = Math.floor( ( xMax - xMin ) / step ) + 1;
       var ny = Math.floor( ( yMax - yMin ) / step ) + 1;
@@ -727,9 +680,10 @@ function findBackgroundSquares( view, size, marginPct, weight, count )
          if ( ( j & 7 ) == 0 )
             checkAbort();
       }
+      if ( seed )
+         cands.push( squareStats( img, Math.max( xMin, Math.min( seed.x0, xMax ) ), Math.max( yMin, Math.min( seed.y0, yMax ) ), s, weight ) );
       cands.sort( function( a, b ) { return a.score - b.score; } );
 
-      // Refinement: around the best candidates, quarter-square steps.
       var keep = Math.min( cands.length, Math.max( 8, Math.round( cands.length * 0.02 ) ) );
       var fine = Math.max( 4, Math.round( s / 4 ) );
       var best = cands[0];
@@ -757,8 +711,6 @@ function findBackgroundSquares( view, size, marginPct, weight, count )
       }
       img.resetSelections();
 
-      // Separate squares: the best one first, then the next scores whose
-      // origin is at least 2 x s away (Chebyshev) from every kept square.
       var n = Math.max( 1, Math.round( count ) );
       var kept = [ best ];
       if ( n > 1 )
@@ -785,6 +737,174 @@ function findBackgroundSquares( view, size, marginPct, weight, count )
       try { img.resetSelections(); } catch ( e2 ) {}
       throw e;
    }
+}
+
+// ----------------------------------------------------------------------------
+// Size of the background square
+// ----------------------------------------------------------------------------
+
+var SQUARE_ASK_SECONDS = 60;
+
+function medianOf( values )
+{
+   var a = Float64Array.from( values ).sort();
+   return a.length == 0 ? 0 : 0.5 * ( a[( a.length - 1 ) >> 1] + a[a.length >> 1] );
+}
+
+function smallerBackgroundSquare( view, size, marginPct )
+{
+   var img = view.image, W = img.width, H = img.height, nc = img.isColor ? 3 : 1;
+   var b = Math.max( 8, Math.round( Math.sqrt( W * H ) / 680 ) ), smallest = 4;
+   var mx = Math.ceil( W * marginPct / 100 ), my = Math.ceil( H * marginPct / 100 );
+   var w = Math.floor( ( W - 2 * mx ) / b ), h = Math.floor( ( H - 2 * my ) / b );
+   var m = Math.round( size / b );
+   if ( m <= smallest || w < 2 * m || h < 2 * m )
+      return null;
+
+   var D = new Float64Array( w * h ), cell = new Float32Array( b * b );
+   var rows = new Float32Array( w * b * b ), chan = nc > 1 ? new Float32Array( rows.length ) : null;
+   for ( var j = 0; j < h; ++j )
+   {
+      var rect = new Rect( mx, my + j * b, mx + w * b, my + ( j + 1 ) * b );
+      img.getSamples( rows, rect, 0 );
+      for ( var c = 1; c < nc; ++c )
+      {
+         img.getSamples( chan, rect, c );
+         for ( var q = 0; q < rows.length; ++q )
+            rows[q] += chan[q];
+      }
+      for ( var i = 0; i < w; ++i )
+      {
+         for ( var y = 0, n = 0; y < b; ++y )
+            for ( var x = 0, k = y * w * b + i * b; x < b; ++x )
+               cell[n++] = rows[k + x];
+         cell.sort();
+         D[j * w + i] = 0.5 * ( cell[( n - 1 ) >> 1] + cell[n >> 1] ) / nc;
+      }
+      if ( ( j & 31 ) == 0 )
+         checkAbort();
+   }
+
+   var field = medianOf( D ), w1 = w + 1;
+   var S = new Float64Array( w1 * ( h + 1 ) ), Q = new Float64Array( S.length );
+   for ( var j = 0; j < h; ++j )
+      for ( var i = 0, a = 0, a2 = 0; i < w; ++i )
+      {
+         var d = D[j * w + i] - field;
+         a += d; a2 += d * d;
+         S[( j + 1 ) * w1 + i + 1] = S[j * w1 + i + 1] + a;
+         Q[( j + 1 ) * w1 + i + 1] = Q[j * w1 + i + 1] + a2;
+      }
+   function darkest( m )
+   {
+      var best = null, n = m * m;
+      for ( var j = 0; j + m <= h; ++j )
+         for ( var i = 0, r0 = j * w1, r1 = ( j + m ) * w1; i + m <= w; ++i )
+         {
+            var a = ( S[r1 + i + m] - S[r0 + i + m] - S[r1 + i] + S[r0 + i] ) / n;
+            if ( best != null && a >= best.score )
+               continue;
+            var a2 = ( Q[r1 + i + m] - Q[r0 + i + m] - Q[r1 + i] + Q[r0 + i] ) / n;
+            var score = a + Math.sqrt( Math.max( 0, a2 - a * a ) );
+            if ( best == null || score < best.score )
+               best = { score: score, level: a, i: i, j: j };
+         }
+      return best;
+   }
+   function scatter( m, s )
+   {
+      var v = [];
+      for ( var j = s.j; j < s.j + m; ++j )
+         for ( var i = s.i; i < s.i + m; ++i )
+            v.push( D[j * w + i] );
+      var c = medianOf( v );
+      return 1.4826 * medianOf( v.map( function( t ) { return Math.abs( t - c ); } ) );
+   }
+
+   var spots = {}, found = null;
+   function spot( m )
+   {
+      if ( spots[m] === undefined )
+         spots[m] = darkest( m );
+      return spots[m];
+   }
+   while ( m > smallest )
+   {
+      var here = spot( m ), sigma = scatter( m, here ), next = 0;
+      if ( !( sigma > 0 ) )
+         break;
+      for ( var k = m - 1; k >= smallest && next == 0; --k )
+         if ( here.level - spot( k ).level > sigma * Math.sqrt( 2 * Math.log( w * h / k / k ) ) )
+            next = k;
+      if ( next == 0 )
+         break;
+      m = next;
+      found = { size: m * b, x0: mx + spot( m ).i * b, y0: my + spot( m ).j * b };
+   }
+   return found;
+}
+
+var SquareSizeDialog = class extends Dialog {
+constructor( size, found )
+{
+   super();
+   var self = this, left = SQUARE_ASK_SECONDS;
+   this.windowTitle = SCRIPT_TITLE;
+   this.label = new Label( this );
+   this.label.wordWrapping = true;
+   this.label.useRichText = true;
+   this.label.setScaledMinWidth( 460 );
+   this.label.text = format( L( "<p><b>Le carré de fond de %d px semble trop grand pour ce champ.</b></p>" +
+                                "<p>Un carré de %d px trouve un ciel nettement plus sombre. Utiliser cette taille pour ce traitement ?</p>",
+                                "<p><b>The %d px background square looks too large for this field.</b></p>" +
+                                "<p>A %d px square finds a clearly darker sky. Use this size for this run?</p>" ), size, found.size );
+   this.yes = new PushButton( this );
+   this.yes.text = format( L( "Prendre %d px", "Use %d px" ), found.size );
+   this.yes.onClick = function() { self.ok(); };
+   this.no = new PushButton( this );
+   this.no.onClick = function() { self.cancel(); };
+   this.showLeft = function() { self.no.text = format( L( "Garder %d px (%d s)", "Keep %d px (%d s)" ), size, left ); };
+   this.showLeft();
+   this.timer = new Timer( 1, true );
+   this.timer.onTimeout = function()
+   {
+      if ( --left <= 0 )
+         self.cancel();
+      else
+         self.showLeft();
+   };
+   this.onShow = function() { self.timer.start(); };
+   this.onHide = function() { self.timer.stop(); };
+   var buttons = new HorizontalSizer;
+   buttons.spacing = 8;
+   buttons.addStretch();
+   buttons.add( this.yes );
+   buttons.add( this.no );
+   this.sizer = new VerticalSizer;
+   this.sizer.margin = 12;
+   this.sizer.spacing = 12;
+   this.sizer.add( this.label );
+   this.sizer.add( buttons );
+   this.adjustToContents();
+}
+};
+
+function searchBackgroundSquares( view, p )
+{
+   var size = Math.round( p.bgSize ), found = null;
+   if ( p.bgCheckSize )
+      found = smallerBackgroundSquare( view, size, p.bgMargin );
+   if ( found != null )
+   {
+      console.warningln( "<end><cbr>** " + format( L( "Carré de fond : %d px semble trop grand pour ce champ, %d px trouve un ciel plus sombre.",
+                                                      "Background square: %d px looks too large for this field, %d px finds a darker sky." ), size, found.size ) );
+      if ( ( new SquareSizeDialog( size, found ) ).execute() != StdDialogCode.Ok )
+         found = null;
+      bbLog( format( L( "Taille du carré retenue : %d px", "Square size used: %d px" ), found != null ? found.size : size ) );
+   }
+   var r = findBackgroundSquares( view, found != null ? found.size : size, p.bgMargin, p.bgWeight, p.bgCount, found );
+   bbLog( format( L( "%d carrés testés", "%d squares tested" ), r.tested ) );
+   return r.squares;
 }
 
 // Rectangle of an existing preview, given its full id ("image->preview").
@@ -1128,11 +1248,6 @@ function makeStarX( p )
    return P;
 }
 
-// NoiseXTerminator damages the outermost pixels of an image: alternating color noise on the last
-// rows and columns, worst on the left and bottom edges, then amplified by any later stretch. It is
-// therefore run on a copy surrounded by a mirror margin (the edge pixels are reflected, corners on
-// both axes); the margin is cropped off afterwards. The image keeps its size and its pixel
-// registration: the round trip is a whole-pixel shift, with no resampling.
 var NXT_MIRROR_MARGIN = 32;
 
 function executeNoiseXMirrored( P, view )
@@ -1320,10 +1435,8 @@ function buildSteps( p )
                            ctx.squares.length ) );
          else
          {
-            var r = findBackgroundSquares( ctx.target, ctx.p.bgSize, ctx.p.bgMargin, ctx.p.bgWeight, ctx.p.bgCount );
-            ctx.squares = r.squares;
+            ctx.squares = searchBackgroundSquares( ctx.target, ctx.p );
             ctx.squareSource = "RGB";
-            bbLog( format( L( "%d carrés testés", "%d squares tested" ), r.tested ) );
          }
          if ( ctx.squares.length < ctx.p.bgCount )
             bbLog( format( L( "%d carré(s) séparé(s) trouvé(s) sur %d demandés", "%d separate square(s) found out of %d requested" ),
@@ -1344,9 +1457,6 @@ function buildSteps( p )
             st = previewBackgroundStats( ctx.target, ctx.roi, ctx.p.bnSigmas );
          if ( ctx.p.bnMode == "TargetBackground" && ctx.p.bnAutoTarget )
          {
-            // Keep the level the image already has: the mean of the channel medians
-            // on the preview becomes the imposed background, so the neutralization
-            // is purely additive and nothing is pushed against the floor.
             var sum = 0;
             for ( var k = 0; k < st.channels.length; ++k )
                sum += st.channels[k].median;
@@ -1356,9 +1466,6 @@ function buildSteps( p )
          }
          if ( ctx.p.bnAutoHigh )
          {
-            // Robust statistics on the preview before neutralization: per channel,
-            // median + k sigma (sigma from the MAD, insensitive to the stars left in
-            // the square); the largest channel limit is used so no channel is clipped.
             high = st.high;
             var names = [ "R", "G", "B" ];
             for ( var c = 0; c < st.channels.length; ++c )
@@ -1425,17 +1532,10 @@ function buildSteps( p )
    return steps;
 }
 
-// Steps of the optional L line, run on a copy of the L master. Same context
-// shape as the RGB steps; the gradient correction and BlurXTerminator use the
-// RGB settings.
-// With 'searchBg', the background squares are searched at the end of the L line,
-// on the starless (and denoised) L: there the score reads the faint background
-// signal itself, without stars and noise dominating it.
 function buildLSteps( p, searchBg )
 {
    var steps = [];
 
-   // The plate solution of the L serves the gradient correction only.
    if ( p.mgcLEnabled )
    {
       if ( p.solveEnabled )
@@ -1456,7 +1556,6 @@ function buildLSteps( p, searchBg )
          var before = windowIdSet();
          if ( !makeStarXL( ctx.p ).executeOn( ctx.target ) )
             throw new Error( "StarXTerminator (L)" + L( " a échoué", " failed" ) );
-         // No star image is requested; close one if the process made it anyway.
          var extra = newWindows( before, ctx.target );
          for ( var i = 0; i < extra.length; ++i )
             extra[i].forceClose();
@@ -1472,9 +1571,7 @@ function buildLSteps( p, searchBg )
    if ( searchBg )
       steps.push( { name: L( "Carrés de fond (L)", "Background squares (L)" ), run: function( ctx )
       {
-         var r = findBackgroundSquares( ctx.target, ctx.p.bgSize, ctx.p.bgMargin, ctx.p.bgWeight, ctx.p.bgCount );
-         ctx.squares = r.squares;
-         bbLog( format( L( "%d carrés testés", "%d squares tested" ), r.tested ) );
+         ctx.squares = searchBackgroundSquares( ctx.target, ctx.p );
          logSquares( ctx.target, ctx.squares );
       } } );
 
@@ -1789,10 +1886,8 @@ function tips()
              "BackgroundNeutralization reference and as the SPCC neutralization region. Run it after the " +
              "gradient removal, otherwise the search settles on the least degraded area rather than on the " +
              "true background.</p>" ),
-      bgAuto: L( "<p>Recherche automatique : carré de fond le plus sombre et le plus plat, étoiles et nébulosité " +
-                 "évitées (médiane basse, dispersion et écart moyenne/médiane pénalisés).</p>",
-                 "<p>Automatic search: darkest and flattest square of sky, stars and nebulosity avoided (low " +
-                 "median, dispersion and mean/median gap penalized).</p>" ),
+      bgAuto: L( "<p>Le script choisit lui-même une zone de ciel propre.</p>",
+                 "<p>The script picks a clean patch of sky by itself.</p>" ),
       bgPreview: L( "<p>Reprend le rectangle d'une preview déjà posée sur une des images d'entrée (ou sur toute image " +
                     "de même taille).</p>",
                     "<p>Takes the rectangle of a preview already placed on one of the input images (or on any image " +
@@ -1800,31 +1895,20 @@ function tips()
       bgName: L( "<p>Identifiant de la preview créée sur l'image RGB.</p>",
                  "<p>Identifier of the preview created on the RGB image.</p>" ),
       bgSize: L( "<p>Côté du carré de fond, en pixels.</p>", "<p>Side of the background square, in pixels.</p>" ),
-      bgCount: L( "<p>Nombre de carrés de fond séparés (sans recouvrement, espacés d'au moins un côté de carré). Chacun " +
-                  "devient une preview (le meilleur garde le nom de la preview, les autres reçoivent _2, _3...) et un " +
-                  "mot-clé FITS BGSQ1, BGSQ2... Seul le meilleur sert de référence à BackgroundNeutralization et à " +
-                  "SPCC ; les autres permettent de comparer le fond à plusieurs endroits (médianes et écarts R-G, B-G " +
-                  "dans la console).</p>",
-                  "<p>Number of separate background squares (no overlap, at least one square side apart). Each one " +
-                  "becomes a preview (the best one keeps the preview name, the others get _2, _3...) and a FITS keyword " +
-                  "BGSQ1, BGSQ2... Only the best one is the BackgroundNeutralization and SPCC reference; the others " +
-                  "let you compare the background in several places (medians and R-G, B-G offsets in the console).</p>" ),
-      bgFromL: L( "<p>Avec une image L : la ligne L passe en premier et les carrés de fond sont cherchés en fin de ligne, " +
-                  "sur la L sans étoiles. La L a le meilleur rapport signal sur bruit : un fond faible (IFN, " +
-                  "nébulosité diffuse) s'y voit mieux que sur le RGB, et la recherche l'évite mieux. Le RGB reprend " +
-                  "les mêmes carrés ; ils sont posés en previews et en mots-clés sur les deux images sans étoiles.</p>",
-                  "<p>With an L image: the L line runs first and the background squares are searched at the end of " +
-                  "its line, on the starless L. The L has the best signal-to-noise ratio: a faint background signal (IFN, diffuse " +
-                  "nebulosity) shows better there than on the RGB, so the search avoids it better. The RGB reuses the " +
-                  "same squares; they are placed as previews and keywords on both starless images.</p>" ),
+      bgCheckSize: L( "<p>Vérifie que le carré n'est pas trop grand pour le champ. S'il l'est, le script propose une taille plus petite ; " +
+                      "sans réponse, il garde la taille réglée.</p>",
+                      "<p>Checks that the square is not too large for the field. When it is, the script offers a smaller size; " +
+                      "without an answer, it keeps the size set here.</p>" ),
+      bgCount: L( "<p>Nombre de carrés de fond. Chacun devient une preview et un mot-clé FITS (BGSQ1, BGSQ2...). Le premier sert de référence.</p>",
+                  "<p>Number of background squares. Each one becomes a preview and a FITS keyword (BGSQ1, BGSQ2...). The first one is the reference.</p>" ),
+      bgFromL: L( "<p>Avec une image L, elle est traitée en premier et sert à choisir les carrés de fond du RGB.</p>",
+                  "<p>With an L image, it is processed first and used to choose the background squares of the RGB.</p>" ),
       bgMargin: L( "<p>Bord de l'image exclu de la recherche, en pourcentage de la largeur et de la hauteur " +
                    "(artefacts de bord d'empilement).</p>",
                    "<p>Image border excluded from the search, in percent of width and height (stacking edge " +
                    "artifacts).</p>" ),
-      bgWeight: L( "<p>Poids de la pénalité sur la dispersion et sur l'écart moyenne/médiane. 0 : seul le niveau " +
-                   "médian compte ; plus haut : les zones texturées ou étoilées sont davantage évitées.</p>",
-                   "<p>Weight of the penalty on dispersion and on the mean/median gap. 0: only the median level " +
-                   "counts; higher: textured or starry areas are avoided more.</p>" ),
+      bgWeight: L( "<p>Plus haut : les zones texturées ou étoilées sont davantage évitées.</p>",
+                   "<p>Higher: textured or starry areas are avoided more.</p>" ),
       bn: L( "<p>Réglages de BackgroundNeutralization, nommés comme dans le process.</p>",
              "<p>BackgroundNeutralization settings, named as in the process.</p>" ),
       bnMode: L( "<p>Working mode du process. Rescale as needed (défaut) : remise à l'échelle seulement si la " +
@@ -1837,26 +1921,10 @@ function tips()
                  "not controlled). Truncate: clips out-of-range values.</p>" ),
       bnTarget: L( "<p>Niveau moyen de fond imposé, utilisé seulement en mode Target background.</p>",
                    "<p>Imposed mean background level, used in Target background mode only.</p>" ),
-      bnAutoTarget: L( "<p>Mode Target background : le niveau imposé est la moyenne des médianes R, G, B de la preview, " +
-                       "mesurée juste avant la neutralisation. L'image garde son niveau de fond, la correction est " +
-                       "purement additive et rien n'est plaqué sur le plancher à zéro, ce qui évite les artefacts " +
-                       "de tuiles des outils IA sur un fond nul. Décoché : la valeur Target background saisie.</p>",
-                       "<p>Target background mode: the imposed level is the mean of the R, G, B medians of the preview, " +
-                       "measured right before neutralization. The image keeps its background level, the correction " +
-                       "is purely additive and nothing is pushed onto the zero floor, which avoids the tile " +
-                       "artifacts of AI tools on a zero background. Unchecked: the typed Target background.</p>" ),
-      bnAutoHigh: L( "<p>Upper limit calculé avant la neutralisation à partir des statistiques de la preview de fond : " +
-                     "pour chaque canal, médiane + k sigma (sigma = 1,4826 × MAD, insensible aux étoiles), et la " +
-                     "plus grande des trois bornes est retenue pour ne pas écrêter le canal le plus clair. Les pixels " +
-                     "de la preview au-dessus (étoiles restantes) sont exclus de la référence. La console indique le " +
-                     "pourcentage de pixels retenus par canal : proche de 100 %, la borne ne coupe que les étoiles. " +
-                     "Décoché : la valeur Upper limit saisie est utilisée.</p>",
-                     "<p>Upper limit computed before neutralization from the statistics of the background preview: " +
-                     "for each channel, median + k sigma (sigma = 1.4826 × MAD, insensitive to stars), and the " +
-                     "largest of the three limits is kept so the brightest channel is not clipped. Preview pixels " +
-                     "above it (remaining stars) are excluded from the reference. The console shows the percentage " +
-                     "of pixels kept per channel: close to 100 %, the limit only cuts the stars. Unchecked: the " +
-                     "typed Upper limit is used.</p>" ),
+      bnAutoTarget: L( "<p>L'image garde son niveau de fond. Décoché : la valeur Target background saisie.</p>",
+                       "<p>The image keeps its background level. Unchecked: the typed Target background.</p>" ),
+      bnAutoHigh: L( "<p>Upper limit réglé d'après la preview de fond. Décoché : la valeur Upper limit saisie.</p>",
+                     "<p>Upper limit set from the background preview. Unchecked: the typed Upper limit.</p>" ),
       spccFilters: L( "<p>Filtres et courbe de rendement quantique du capteur, lus dans la base de filtres de PixInsight " +
                       "(celle de FilterManager et de SPCC). Ils servent à SPCC et à la calibration du flux avant le retrait de gradient. « (icône ou défaut) » laisse la valeur de l'icône de " +
                       "process ou le défaut de SPCC.</p>",
@@ -2260,6 +2328,8 @@ constructor()
    this.bgName.onTextUpdated = function( text ) { TP.bgName = text; };
    this.bgAdvGroup.sizer.add( labelledRow( this.bgAdvGroup, L( "Nom de la preview :", "Preview name:" ), this.bgName, T.bgName ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgSize", L( "Taille du carré (px) :", "Square size (px):" ), 16, 1000, 0, T.bgSize ) );
+   this.bgAdvGroup.sizer.add( makeCheck( this.bgAdvGroup, "bgCheckSize",
+      L( "Vérifier la taille du carré", "Check the square size" ), T.bgCheckSize ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgMargin", L( "Marge de bord (%) :", "Border margin (%):" ), 0, 25, 1, T.bgMargin ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgWeight", L( "Poids structure :", "Structure weight:" ), 0, 5, 2, T.bgWeight ) );
    this.bgAdvGroup.sizer.add( makeNumeric( this.bgAdvGroup, "bgCount", L( "Nombre de carrés :", "Number of squares:" ), 1, 8, 0, T.bgCount ) );
@@ -2620,6 +2690,7 @@ refresh()
    n.bgMargin.enabled = TP.bgSource != "preview";
    n.bgWeight.enabled = TP.bgSource != "preview";
    n.bgCount.enabled = TP.bgSource != "preview";
+   this.checks.bgCheckSize.enabled = TP.bgSource != "preview";
    this.checks.bgFromL.enabled = TP.bgEnabled && useL && TP.bgSource != "preview";
    n.bnSigmas.enabled = TP.bnAutoHigh;
    n.bnHigh.enabled = !TP.bnAutoHigh;
