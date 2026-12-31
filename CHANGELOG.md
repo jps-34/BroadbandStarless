@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 (2026-12-31)
+* Masters already drizzle 2x are recognized: the stars are removed at 2x and the results are given at 1x. This can be
+  switched off to keep the 2x size.
+* The dialog shows the width of the stars of each master, and suggests drizzle 2x when they are small.
+* New option *Second gradient pass*, off by default, for a slope that remains visible in the sky background.
+
 ## 1.6.0 (2026-12-29)
 * When the background square is too large for the field, the script offers a smaller size.
 

@@ -36,7 +36,9 @@ PACKAGES = [
                 "(gradient correction, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. "
                 "Main settings of each tool in advanced mode, "
                 "source images left untouched. English or French interface. Requires a MARS database "
-                "and the RC Astro tools. Installs under Script > JPS > BroadbandStarless.",
+                "and the RC Astro tools. Installs under Script > JPS > BroadbandStarless."
+                " Masters already drizzle 2x are recognized: stars removed at 2x, results at 1x. "
+                "Optional second gradient pass.",
     },
 ]
 NOTICE = "Copyright (c) 2026 Jacques Pouyaud. GNU GPL v3 or later. Source: https://github.com/{user}/" + NAME

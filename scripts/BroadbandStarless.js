@@ -7,13 +7,14 @@
    background preview, BackgroundNeutralization, BlurXTerminator (correct only), \
    SpectrophotometricColorCalibration, BlurXTerminator, \
    StarXTerminator and optional NoiseXTerminator, then an optional auto STF. \
+   Masters already drizzle 2x are recognized. Optional second gradient pass. \
    An optional L master gets its own linear line (the same gradient correction, BlurXTerminator, \
    StarXTerminator, NoiseXTerminator) and gives a separate starless L image. \
    The main settings of each tool are reachable in advanced mode and the source \
    images are left untouched. Interface in English or French.
 
 /*
- * BroadbandStarless.js  v1.6.0
+ * BroadbandStarless.js  v1.7.0
  * Copyright (c) 2026 Jacques Pouyaud.
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Free software under the GNU General Public License, version 3 or (at your
@@ -22,8 +23,9 @@
  * under the direction of Jacques Pouyaud.
  * https://github.com/jps-34/BroadbandStarless
  *
+ * v1.7.0: drizzle 2x masters, star width check, optional second gradient pass.
  * v1.6.0: warns when the background square is too large for the field.
- * v1.5.0: MultiscaleGradientCorrection with the MARS database replaces GraXpert;
+ * v1.5.0: gradient correction with MultiscaleGradientCorrection and the MARS database;
  *   signed with the CPD identity jps-34; PixInsight 1.9.6 or later.
  * v1.4.1: ImageSolver uses a local spectrophotometric Gaia database before going online.
  * v1.4.0: several background squares.
@@ -60,7 +62,7 @@
 #include <pjsr/UndoFlag.jsh>
 
 var SCRIPT_TITLE = "BroadbandStarless";
-var SCRIPT_VERSION = "1.6.0";
+var SCRIPT_VERSION = "1.7.0";
 var LANG_KEY = "BroadbandStarless/language";
 var SETTINGS_KEY = "BroadbandStarless/settings";
 var LANG = "en";
@@ -143,6 +145,7 @@ var DEFAULTS = {
    mgcEdgeCorrection: true,
    mgcEdgeAggressiveness: 2,
    mgcShowModel: false,
+   gradSecondPass: false,     // GradientCorrection after MultiscaleGradientCorrection
    spfcFilterL: "",           // filter of the L master for the flux calibration ("" = process default)
    // background preview + BackgroundNeutralization
    bgEnabled: true,
@@ -188,6 +191,7 @@ var DEFAULTS = {
    // StarXTerminator
    sxtEnabled: true,
    sxtUnscreen: false,
+   drizzleReduce: true,       // drizzle 2x masters: stars removed at 2x, results at 1x
    // NoiseXTerminator
    nxtEnabled: false,
    // L line: one checkbox per step (settings shared with the RGB line)
@@ -889,9 +893,9 @@ constructor( size, found )
 }
 };
 
-function searchBackgroundSquares( view, p )
+function searchBackgroundSquares( view, p, scale )
 {
-   var size = Math.round( p.bgSize ), found = null;
+   var size = Math.max( 16, Math.round( p.bgSize*( scale || 1 ) ) ), found = null;
    if ( p.bgCheckSize )
       found = smallerBackgroundSquare( view, size, p.bgMargin );
    if ( found != null )
@@ -1351,6 +1355,194 @@ function copyView( src, id )
 }
 
 // ============================================================================
+// Star width and drizzle
+// ============================================================================
+
+// Under this star width, in pixels, the stars are too small to be removed cleanly:
+// the dialog suggests a drizzle 2x master.
+var SMALL_STARS = 2.5;
+
+function medianOfSamples( a )
+{
+   var s = Float32Array.from( a ).sort();
+   return s.length > 0 ? s[s.length >> 1] : 0;
+}
+
+function madOfSamples( a, m )
+{
+   return 1.4826 * medianOfSamples( a.map( function( v ) { return Math.abs( v - m ); } ) );
+}
+
+// Median FWHM of the stars, in pixels, on the center of the image. For each bright,
+// unsaturated and isolated peak: Gaussian through its three central samples, on both
+// axes. Returns 0 when there are not enough stars.
+function measureStarWidth( view )
+{
+   var img = view.image;
+   var W = Math.min( 3000, img.width ), H = Math.min( 3000, img.height );
+   if ( W < 64 || H < 64 )
+      return 0;
+   var x0 = ( img.width - W ) >> 1, y0 = ( img.height - H ) >> 1;
+   var a = new Float32Array( W*H );
+   img.getSamples( a, new Rect( x0, y0, x0 + W, y0 + H ), img.isColor ? 1 : 0 );
+
+   var sub = [], maximum = 0;
+   for ( var k = 0; k < a.length; ++k )
+   {
+      if ( k % 53 == 0 )
+         sub.push( a[k] );
+      if ( a[k] > maximum )
+         maximum = a[k];
+   }
+   sub = Float32Array.from( sub );
+   var background = medianOfSamples( sub );
+   var low = background + 60*madOfSamples( sub, background ), high = 0.5*maximum;
+
+   var ring = [ [10,0], [0,10], [-10,0], [0,-10], [10,10], [-10,-10], [10,-10], [-10,10] ];
+   var widths = [];
+   for ( var y = 12; y < H - 12; ++y )
+      for ( var x = 12; x < W - 12; ++x )
+      {
+         var c = a[y*W + x];
+         if ( !( c >= low ) || c > high )
+            continue;
+         var peak = true;
+         for ( var j = -3; j <= 3 && peak; ++j )
+            for ( var i = -3; i <= 3; ++i )
+               if ( ( i != 0 || j != 0 ) && a[( y + j )*W + x + i] >= c )
+               {
+                  peak = false;
+                  break;
+               }
+         if ( !peak )
+            continue;
+         var b = ring.map( function( q ) { return a[( y + q[1] )*W + x + q[0]]; } )
+                     .sort( function( p, q ) { return p - q; } )[3];
+         var variance = 0;
+         [ 1, W ].forEach( function( o ) {
+            var p = Math.max( a[y*W + x - o] - b, 1e-9 ), n = Math.max( a[y*W + x + o] - b, 1e-9 );
+            variance += 0.5/Math.max( 2*Math.log( c - b ) - Math.log( p ) - Math.log( n ), 1e-3 );
+         } );
+         widths.push( 2.3548*Math.sqrt( variance ) );
+      }
+   return widths.length >= 20 ? medianOfSamples( widths ) : 0;
+}
+
+// Drizzle scale of a master, read from its processing history (1 when not drizzled).
+function drizzleScale( view )
+{
+   try
+   {
+      var history = view.initialProcessing;
+      for ( var i = 0; history != null && i < history.length; ++i )
+      {
+         var P = history.at( i );
+         if ( P.processId() == "DrizzleIntegration" )
+            return P.scale;
+      }
+   }
+   catch ( e ) {}
+   return 1;
+}
+
+function isDrizzle2x( view )
+{
+   return Math.abs( drizzleScale( view ) - 2 ) < 0.01;
+}
+
+// Mean of 2x2 pixels: from a drizzle 2x image back to the native size.
+function reduceByTwo( view )
+{
+   var P = new IntegerResample;
+   P.zoomFactor = -2;
+   P.downsamplingMode = IntegerResample.Average;
+   P.noGUIMessages = true;
+   if ( !P.executeOn( view ) )
+      throw new Error( L( "La réduction en 1x a échoué", "The reduction to 1x failed" ) );
+}
+
+// Before StarXTerminator: reduced copy with stars, which carries the astrometric solution.
+function keepStarsForSolution( ctx, reduce )
+{
+   if ( !reduce || !ctx.target.window.hasAstrometricSolution )
+      return;
+   ctx.withStars = copyView( ctx.target, uniqueId( "With_stars_tmp" ) ).window;
+   reduceByTwo( ctx.withStars.mainView );
+   solveReduced( ctx.withStars, ctx.p );
+}
+
+// True when every selected master is drizzle 2x and the reduction is requested.
+function reductionNeeded( p )
+{
+   return p.drizzleReduce && [ p.rId, p.gId, p.bId ].concat( p.lId.length > 0 ? [ p.lId ] : [] ).every( function( id ) {
+      var v = findView( id );
+      return v != null && isDrizzle2x( v );
+   } );
+}
+
+function scaleRect( r, f )
+{
+   return new Rect( Math.floor( r.x0*f ), Math.floor( r.y0*f ), Math.floor( r.x1*f ), Math.floor( r.y1*f ) );
+}
+
+function scaleSquares( squares, f )
+{
+   return squares == null ? null : squares.map( function( q ) {
+      return { rect: scaleRect( q.rect, f ), medians: q.medians, score: q.score };
+   } );
+}
+
+// The reduction to 1x drops the astrometric solution: the reduced image with stars is
+// solved again, and its solution is given to the starless and star images.
+function solveReduced( window, p )
+{
+   try
+   {
+      runImageSolver( window, p );
+   }
+   catch ( e )
+   {
+      checkAbort();
+   }
+   if ( !window.hasAstrometricSolution )
+      console.warningln( "<end><cbr>** " + L( "Solution astrométrique perdue à la réduction en 1x : relance ImageSolver sur l'image avec étoiles.",
+                                              "Astrometric solution lost by the reduction to 1x: run ImageSolver again on the image with stars." ) );
+}
+
+// Reduction to 1x of the image, its previews, the star image and the background squares.
+function reductionStep( isL )
+{
+   return { name: L( "Réduction en 1x", "Reduction to 1x" ) + ( isL ? " (L)" : "" ), run: function( ctx )
+   {
+      var w = ctx.target.window;
+      var previews = w.previews.map( function( v ) { return { id: v.id, rect: w.previewRect( v ) }; } );
+      var solved = w.hasAstrometricSolution;
+      w.deletePreviews();
+      reduceByTwo( ctx.target );
+      previews.forEach( function( q ) { w.createPreview( scaleRect( q.rect, 0.5 ), q.id ); } );
+      if ( ctx.stars != null )
+         reduceByTwo( ctx.stars );
+      if ( ctx.withStars == null )
+      {
+         if ( solved )
+            solveReduced( w, ctx.p );
+      }
+      else
+      {
+         if ( ctx.withStars.hasAstrometricSolution )
+            [ ctx.target, ctx.stars ].forEach( function( v ) {
+               if ( v != null )
+                  v.window.copyAstrometricSolution( ctx.withStars );
+            } );
+         ctx.withStars.forceClose();
+         ctx.withStars = null;
+      }
+      ctx.squares = scaleSquares( ctx.squares, 0.5 );
+      bbLog( format( "%d x %d px", ctx.target.image.width, ctx.target.image.height ) );
+   } };
+}
+
+// ============================================================================
 // Steps
 // ============================================================================
 
@@ -1374,10 +1566,10 @@ function solveStep( name )
 
 // Gradient correction: flux calibration, then MultiscaleGradientCorrection.
 // Two steps, shared by the RGB image and the L.
-function gradientSteps( isL )
+function gradientSteps( isL, secondPass )
 {
    var suffix = isL ? " (L)" : "";
-   return [
+   var steps = [
       { name: "SpectrophotometricFluxCalibration" + suffix, run: function( ctx )
       {
          if ( !makeSPFC( ctx.p, isL ).executeOn( ctx.target ) )
@@ -1401,11 +1593,21 @@ function gradientSteps( isL )
             ctx.backgrounds.push( extra[i].mainView );
          }
       } } ];
+   if ( secondPass )
+      steps.push( { name: "GradientCorrection" + suffix, run: function( ctx )
+      {
+         var P = new GradientCorrection;
+         P.scale = 8;
+         P.generateGradientModel = false;
+         if ( !P.executeOn( ctx.target ) )
+            throw new Error( "GradientCorrection" + suffix + L( " a échoué", " failed" ) );
+      } } );
+   return steps;
 }
 
 // Each step gets the context: { p, target (View), roi (Rect), previewId,
 // backgrounds [View], stars (View) }. Steps run in this order.
-function buildSteps( p )
+function buildSteps( p, reduce )
 {
    var steps = [];
 
@@ -1413,7 +1615,7 @@ function buildSteps( p )
       steps.push( solveStep( "ImageSolver" ) );
 
    if ( p.mgcEnabled )
-      steps = steps.concat( gradientSteps( false ) );
+      steps = steps.concat( gradientSteps( false, p.gradSecondPass ) );
 
    if ( p.bgEnabled )
       steps.push( { name: L( "Preview de fond", "Background preview" ), run: function( ctx )
@@ -1510,6 +1712,7 @@ function buildSteps( p )
    if ( p.sxtEnabled )
       steps.push( { name: "StarXTerminator", run: function( ctx )
       {
+         keepStarsForSolution( ctx, reduce );
          var before = windowIdSet();
          if ( !makeStarX( ctx.p ).executeOn( ctx.target ) )
             throw new Error( "StarXTerminator" + L( " a échoué", " failed" ) );
@@ -1522,6 +1725,9 @@ function buildSteps( p )
          bbLog( L( "Image des étoiles : ", "Star image: " ) + ctx.stars.id );
       } } );
 
+   if ( reduce )
+      steps.push( reductionStep( false ) );
+
    if ( p.nxtEnabled )
       steps.push( { name: "NoiseXTerminator", run: function( ctx )
       {
@@ -1532,7 +1738,7 @@ function buildSteps( p )
    return steps;
 }
 
-function buildLSteps( p, searchBg )
+function buildLSteps( p, searchBg, reduce )
 {
    var steps = [];
 
@@ -1540,7 +1746,7 @@ function buildLSteps( p, searchBg )
    {
       if ( p.solveEnabled )
          steps.push( solveStep( "ImageSolver (L)" ) );
-      steps = steps.concat( gradientSteps( true ) );
+      steps = steps.concat( gradientSteps( true, p.gradSecondPass ) );
    }
 
    if ( p.bxtLEnabled )
@@ -1553,6 +1759,7 @@ function buildLSteps( p, searchBg )
    if ( p.sxtLEnabled )
       steps.push( { name: "StarXTerminator (L)", run: function( ctx )
       {
+         keepStarsForSolution( ctx, reduce );
          var before = windowIdSet();
          if ( !makeStarXL( ctx.p ).executeOn( ctx.target ) )
             throw new Error( "StarXTerminator (L)" + L( " a échoué", " failed" ) );
@@ -1560,6 +1767,9 @@ function buildLSteps( p, searchBg )
          for ( var i = 0; i < extra.length; ++i )
             extra[i].forceClose();
       } } );
+
+   if ( reduce )
+      steps.push( reductionStep( true ) );
 
    if ( p.nxtLEnabled )
       steps.push( { name: "NoiseXTerminator (L)", run: function( ctx )
@@ -1571,7 +1781,8 @@ function buildLSteps( p, searchBg )
    if ( searchBg )
       steps.push( { name: L( "Carrés de fond (L)", "Background squares (L)" ), run: function( ctx )
       {
-         ctx.squares = searchBackgroundSquares( ctx.target, ctx.p );
+         // the size of the square is given in pixels of the master
+         ctx.squares = searchBackgroundSquares( ctx.target, ctx.p, reduce ? 0.5 : 1 );
          logSquares( ctx.target, ctx.squares );
       } } );
 
@@ -1678,14 +1889,30 @@ function validate( p )
    }
 }
 
+function logStarWidths( p )
+{
+   var small = false;
+   CHANNELS.concat( p.lId.length > 0 ? [ L_CHANNEL ] : [] ).forEach( function( c ) {
+      var v = findView( p[c.idKey] ), width = measureStarWidth( v ), drizzled = isDrizzle2x( v );
+      if ( width > 0 )
+         bbLog( format( L( "%s : largeur des étoiles %.1f px%s", "%s: star width %.1f px%s" ), c.key, width,
+                        drizzled ? " (drizzle 2x)" : "" ) );
+      small = small || ( !drizzled && width > 0 && width < SMALL_STARS );
+   } );
+   if ( small )
+      console.warningln( "<end><cbr>** " + L( "Petites étoiles : un master drizzle 2x donne un retrait plus propre.",
+                                              "Small stars: a drizzle 2x master gives a cleaner star removal." ) );
+}
+
 function runPipeline( p )
 {
    validate( p );
-   var steps = buildSteps( p );
+   var reduce = reductionNeeded( p );
+   var steps = buildSteps( p, reduce );
    // Background squares from the L: the L line runs first and the RGB line reuses
    // its squares. Otherwise the L line runs last, as before.
    var lFirst = p.lId.length > 0 && p.bgEnabled && p.bgSource != "preview" && p.bgFromL;
-   var lSteps = ( p.lId.length > 0 ) ? buildLSteps( p, lFirst ) : null;
+   var lSteps = ( p.lId.length > 0 ) ? buildLSteps( p, lFirst, reduce ) : null;
    console.show();
    try { console.abortEnabled = true; } catch ( e ) {}
    var t0 = Date.now();
@@ -1695,6 +1922,7 @@ function runPipeline( p )
       bbLog( "<b>" + L( "Ligne L", "L line" ) + "</b> : " + p.lId + " > " +
            lSteps.map( function( s ) { return s.name; } ).join( " > " ) +
            ( lFirst ? L( " (avant le RGB)", " (before the RGB)" ) : "" ) );
+   logStarWidths( p );
    try
    {
       // L line first when the background squares come from it: an L failure then
@@ -1718,7 +1946,7 @@ function runPipeline( p )
       checkAbort();
 
       var ctx = { p: p, target: target, roi: null, previewId: "", backgrounds: [], stars: null,
-                  squares: ( lRes != null ) ? lRes.squares : null, squareSource: "L" };
+                  squares: ( lRes != null ) ? scaleSquares( lRes.squares, reduce ? 2 : 1 ) : null, squareSource: "L" };
 
       for ( var s = 0; s < steps.length; ++s )
       {
@@ -1975,6 +2203,18 @@ function tips()
               "prefer to run it later, after stretching.</p>" ),
       nxtFrequencyScale: L( "<p>En pixels : échelle qui sépare hautes et basses fréquences.</p>",
                             "<p>In pixels: scale separating high and low frequencies.</p>" ),
+      drizzle: L( "<p><b>Uniquement si tes masters sont déjà en drizzle 2x.</b> Les étoiles sont retirées en 2x, puis les " +
+                  "images sont ramenées en 1x. Les résultats ont donc les dimensions d'un master normal.</p>" +
+                  "<p>Les masters drizzle 2x sont reconnus grâce à leur historique PixInsight. Tous les masters choisis " +
+                  "doivent l'être.</p>",
+                  "<p><b>Only when your masters are already drizzle 2x.</b> The stars are removed at 2x, then the images are " +
+                  "brought back to 1x. The results have the dimensions of a normal master.</p>" +
+                  "<p>Drizzle 2x masters are recognized from their PixInsight history. All the selected masters must be " +
+                  "drizzle 2x.</p>" ),
+      secondPass: L( "<p>À cocher si une pente reste visible dans le fond de ciel. Compare avec le résultat normal : cette passe " +
+                     "peut aussi retirer un peu de nébulosité ou de poussière très étendue.</p>",
+                     "<p>Check it when a slope remains visible in the sky background. Compare with the normal result: this pass " +
+                     "may also remove some very extended nebulosity or dust.</p>" ),
       autoSTF: L( "<p>Applique une STF automatique (liée) à l'image sans étoiles et au modèle de fond, en fin de " +
                   "pipeline. L'image des étoiles reçoit la STF de l'image sans étoiles (une auto STF à part n'a " +
                   "pas de sens sur une image de médiane nulle). Affichage seulement : les pixels ne sont pas " +
@@ -2158,7 +2398,11 @@ constructor()
          row.list.currentView = v;
       }
       row.list.onViewSelected = ( function( key ) {
-         return function( view ) { TP[key] = ( view != null && !view.isNull ) ? view.id : ""; };
+         return function( view )
+         {
+            TP[key] = ( view != null && !view.isNull ) ? view.id : "";
+            self.updateMasterInfo();
+         };
       } )( c.idKey );
 
       var rs = new HorizontalSizer;
@@ -2190,12 +2434,18 @@ constructor()
    {
       TP.lId = ( view != null && !view.isNull ) ? view.id : "";
       self.refresh();
+      self.updateMasterInfo();
    };
    var lRow = new HorizontalSizer;
    lRow.spacing = 6;
    lRow.add( this.lLabel );
    lRow.add( this.lList, 100 );
    this.imagesGroup.sizer.add( lRow );
+   this.masterInfo = {};
+   this.masterLabel = new Label( this.imagesGroup );
+   this.masterLabel.useRichText = true;
+   this.masterLabel.wordWrapping = true;
+   this.imagesGroup.sizer.add( this.masterLabel );
 
    this.outStarless = new Edit( this.imagesGroup );
    this.outStarless.minWidth = outWidth;
@@ -2265,6 +2515,15 @@ constructor()
    cols.addStretch();
    pg.sizer.add( cols );
    pg.sizer.addSpacing( 6 );
+   var drizzleCheck = makeCheck( pg, "drizzleReduce",
+      L( "Masters déjà en drizzle 2x : étoiles retirées en 2x, résultats en 1x",
+         "Masters already drizzle 2x: stars removed at 2x, results at 1x" ), T.drizzle );
+   var boldFont = drizzleCheck.font;
+   boldFont.bold = true;
+   drizzleCheck.font = boldFont;
+   pg.sizer.add( drizzleCheck );
+   pg.sizer.add( makeCheck( pg, "gradSecondPass",
+      L( "Seconde passe de gradient (GradientCorrection)", "Second gradient pass (GradientCorrection)" ), T.secondPass ) );
    this.pipeGroup.sizer.add( makeCheck( this.pipeGroup, "autoSTF",
       L( "Auto STF en fin de pipeline", "Auto STF at the end of the pipeline" ), T.autoSTF ) );
    this.pipeGroup.sizer.addSpacing( 6 );
@@ -2574,6 +2833,33 @@ constructor()
    this.userResizable = true;
 
    this.updateControls();
+   this.updateMasterInfo();
+}
+
+// Star width and drizzle scale of the selected images, shown under the image list.
+updateMasterInfo()
+{
+   var lines = [], small = false;
+   var channels = CHANNELS.concat( [ L_CHANNEL ] );
+   for ( var i = 0; i < channels.length; ++i )
+   {
+      var c = channels[i], view = findView( TP[c.idKey] );
+      if ( view == null )
+         continue;
+      if ( this.masterInfo[view.id] === undefined )
+         this.masterInfo[view.id] = { width: measureStarWidth( view ), drizzle: isDrizzle2x( view ) };
+      var info = this.masterInfo[view.id];
+      if ( !info.drizzle && info.width > 0 && info.width < SMALL_STARS )
+         small = true;
+      lines.push( c.key + ( info.width > 0 ? format( L( " : étoiles %.1f px", ": stars %.1f px" ), info.width ) : "" ) +
+                  ( info.drizzle ? " (drizzle 2x)" : "" ) );
+   }
+   this.masterLabel.text = "<p>" + lines.join( " &nbsp; " ) + ( small ?
+      L( "<br><b>Petites étoiles : un master drizzle 2x donne un retrait plus propre.</b>",
+         "<br><b>Small stars: a drizzle 2x master gives a cleaner star removal.</b>" ) : "" ) + "</p>";
+   this.masterLabel.visible = lines.length > 0;
+   this.checks.drizzleReduce.enabled = reductionNeeded( { drizzleReduce: true, rId: TP.rId, gId: TP.gId, bId: TP.bId, lId: TP.lId } );
+   this.layoutScroll();
 }
 
 // Resize the scroll viewport to its contents, so the vertical scroll bar
@@ -2700,6 +2986,7 @@ refresh()
    this.spccGroup.enabled = TP.spccEnabled || useMGC;  // SPFC uses the same filters and sensor
    this.checks.spccUseROI.enabled = TP.spccNeutralize && TP.bgEnabled;
    this.bxtGroup.enabled = TP.bxtEnabled || ( useL && TP.bxtLEnabled );
+   this.checks.gradSecondPass.enabled = TP.mgcEnabled || ( useL && TP.mgcLEnabled );
    this.sxtGroup.enabled = TP.sxtEnabled || ( useL && TP.sxtLEnabled );
    this.nxtGroup.enabled = TP.nxtEnabled || ( useL && TP.nxtLEnabled );
    this.checks.mgcLEnabled.enabled = useL;

@@ -130,6 +130,12 @@ they can be matched one to one.
 
 Notes:
 
+* **Drizzle 2x masters.** Only when all your masters are already drizzle 2x: the stars are removed at 2x and the results have
+  the dimensions of a normal master. Untick the option to keep the 2x size. The masters are recognized from their PixInsight
+  history: an image rebuilt by another application is processed as a normal master.
+* **Small stars.** The dialog shows the width of the stars. Under 2.5 pixels, a drizzle 2x master gives a cleaner star removal.
+* **Second gradient pass.** Tick it when a slope remains visible in the sky background, and compare: it may also remove some
+  very extended nebulosity or dust.
 * **Square size.** When the background square is too large for the field, the script offers a smaller size. Without an
   answer within a minute, it keeps yours. *Check the square size* turns this off.
 * **SPCC filters and sensor.** The lists come from `filters.xspd` in the PixInsight `library`

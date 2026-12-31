@@ -134,6 +134,13 @@ Le *mode avancé* affiche :
 
 Notes :
 
+* **Masters drizzle 2x.** Uniquement si tous tes masters sont déjà en drizzle 2x : les étoiles sont retirées en 2x et les
+  résultats ont les dimensions d'un master normal. Décoche l'option pour garder la taille 2x. Les masters sont reconnus grâce à
+  leur historique PixInsight : une image refaite par un autre logiciel est traitée comme un master normal.
+* **Petites étoiles.** Le dialogue affiche la largeur des étoiles. Sous 2,5 pixels, un master drizzle 2x donne un retrait plus
+  propre.
+* **Seconde passe de gradient.** À cocher si une pente reste visible dans le fond de ciel, puis comparer : elle peut aussi
+  retirer un peu de nébulosité ou de poussière très étendue.
 * **Taille du carré.** Quand le carré de fond est trop grand pour le champ, le script propose une taille plus petite. Sans
   réponse au bout d'une minute, il garde la tienne. *Vérifier la taille du carré* permet de couper ce contrôle.
 * **Filtres et capteur SPCC.** Les listes viennent de `filters.xspd` dans le dossier `library` de

@@ -5,13 +5,13 @@
       <p>Add https://jps-34.github.io/BroadbandStarless/ under Resources &gt; Updates &gt; Manage Repositories.</p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6:1.9.99">
-      <package fileName="BroadbandStarless-1.6.0-PI196.zip" sha1="1fa40cfda8a1a439163395357bdd265734220a47" type="script" releaseDate="20261229" serverURL="https://cdn.jsdelivr.net/gh/jps-34/BroadbandStarless@v1.6.0/docs/">
-         <title>BroadbandStarless 1.6.0 (PixInsight 1.9.6 and later)</title>
+      <package fileName="BroadbandStarless-1.7.0-PI196.zip" sha1="679c43ac595ad90a9802a9d12aff9adcbbb13395" type="script" releaseDate="20261231" serverURL="https://cdn.jsdelivr.net/gh/jps-34/BroadbandStarless@v1.7.0/docs/">
+         <title>BroadbandStarless 1.7.0 (PixInsight 1.9.6 and later)</title>
          <description>
-            <p>Builds a linear starless RGB image and a linear star image from three R, G and B masters: ChannelCombination, ImageSolver, SpectrophotometricFluxCalibration, MultiscaleGradientCorrection (MARS database), automatic sky background preview, BackgroundNeutralization, BlurXTerminator (correct only), SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional NoiseXTerminator, then an optional auto STF. An optional L master gets its own linear line (gradient correction, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. Main settings of each tool in advanced mode, source images left untouched. English or French interface. Requires a MARS database and the RC Astro tools. Installs under Script &gt; JPS &gt; BroadbandStarless.</p>
+            <p>Builds a linear starless RGB image and a linear star image from three R, G and B masters: ChannelCombination, ImageSolver, SpectrophotometricFluxCalibration, MultiscaleGradientCorrection (MARS database), automatic sky background preview, BackgroundNeutralization, BlurXTerminator (correct only), SpectrophotometricColorCalibration, BlurXTerminator, StarXTerminator and optional NoiseXTerminator, then an optional auto STF. An optional L master gets its own linear line (gradient correction, BlurXTerminator, StarXTerminator, NoiseXTerminator) and a separate starless L image. Main settings of each tool in advanced mode, source images left untouched. English or French interface. Requires a MARS database and the RC Astro tools. Installs under Script &gt; JPS &gt; BroadbandStarless. Masters already drizzle 2x are recognized: stars removed at 2x, results at 1x. Optional second gradient pass.</p>
             <p>Copyright (c) 2026 Jacques Pouyaud. GNU GPL v3 or later. Source: https://github.com/jps-34/BroadbandStarless</p>
          </description>
       </package>
    </platform>
 </xri>
-<Signature developerId="jps-34" timestamp="2026-12-29T15:02:57.490Z" encoding="Base64">qPnW7NRIye/gb4TG9NFal2eqOxfI2XPf/fKDLHMw5fVLgAM3LT5quiyXXxVZAiZxesLwvQRR8UC0THiXRYPMAg==</Signature>
+<Signature developerId="jps-34" timestamp="2026-12-31T17:19:17.934Z" encoding="Base64">JfB+227I4BdHF3dR1hBN65E2Q4FjY3ZnqHn/KXojJ/4nz9mgR8Cfr2k5iFNOC2YSnPNTI0GyFe+yWcLKfuhYBg==</Signature>
